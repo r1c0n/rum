@@ -615,7 +615,14 @@ build/tests/waits.iso build/tests/sleep.iso: build/tests/%.iso: build/tests/%.el
 build/tests/user/lifecycle.o: tests/lifecycle-user.c $(USER_INCLUDE_STAMP) $(TESTS_RULES)
 	@mkdir -p $(@D)
 	$(CC) $(USER_CPPFLAGS) $(USER_CFLAGS) -MMD -MP -c $< -o $@
-build/tests/user/lifecycle.debug.elf: build/tests/user/lifecycle.o $(USER_RUNTIME) build/sdk/linker/user.ld
+build/tests/user/thread-probe.o: tests/thread-user.c $(USER_INCLUDE_STAMP) $(TESTS_RULES)
+	@mkdir -p $(@D)
+	$(CC) $(USER_CPPFLAGS) $(USER_CFLAGS) -MMD -MP -c $< -o $@
+build/tests/user/thread-entry.o: tests/thread-entry.s $(TESTS_RULES)
+	@mkdir -p $(@D)
+	$(AS) $< -o $@
+TEST_DEPENDENCIES += build/tests/user/thread-probe.d
+build/tests/user/lifecycle.debug.elf: build/tests/user/lifecycle.o build/tests/user/thread-probe.o build/tests/user/thread-entry.o $(USER_RUNTIME) build/sdk/linker/user.ld
 	$(CC) -T build/sdk/linker/user.ld -nostdlib -static -no-pie -Wl,--build-id=none \
 	    -Wl,--no-undefined -Wl,-z,max-page-size=0x1000 $(filter %.o,$^) -lgcc -o $@
 build/tests/user/lifecycle.elf: build/tests/user/lifecycle.debug.elf build/tools/check-user-elf

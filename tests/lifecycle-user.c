@@ -2,6 +2,9 @@
 
 #define PAGE 0x80800000u
 int main(int argc, char **argv);
+void thread_checks(void);
+void thread_oom_check(void);
+void thread_group_probe(unsigned mode);
 static struct rum_arguments arguments;
 static void check(int ok, int status) { if (!ok) rum_exit(status); }
 static int equal(const char *a, const char *b)
@@ -235,6 +238,20 @@ int main(int argc, char **argv)
 {
     check(argc >= 4, 1);
     unsigned first = number(argv[2]), second = number(argv[3]);
+    if (equal(argv[1], "threads")) {
+        thread_checks();
+        for (unsigned mode = 1; mode <= 3; ++mode) {
+            rum_result_t pid = spawn("thread-group", mode, 0);
+            struct rum_process_result out = result();
+            check(pid > 0 && rum_wait((rum_pid_t)pid, 0, &out) == 1 &&
+                  out.process_id == (rum_pid_t)pid && out.status == (mode == 1 ? 73 : 0) &&
+                  out.termination == (mode == 2 ? RUM_PROCESS_FAULTED : RUM_PROCESS_EXITED) &&
+                  out.fault_vector == (mode == 2 ? 14u : 0u), 176);
+        }
+        return 0;
+    }
+    if (equal(argv[1], "thread-group")) { thread_group_probe(first); return 0; }
+    if (equal(argv[1], "thread-oom")) { thread_oom_check(); return 0; }
     if (equal(argv[1], "invalid")) { invalid(); return 0; }
     if (equal(argv[1], "normal")) { exercise(first); return 0; }
     if (equal(argv[1], "oom")) {
