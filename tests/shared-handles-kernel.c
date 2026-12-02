@@ -104,7 +104,7 @@ static void exercise(const char *mode)
     task_id parent = task_create_foreground_process(&process);
     check(parent != 0, "publish parent");
     if (cancel) {
-        struct task_snapshot snapshot; bool waiting = false;
+        static struct task_snapshot snapshot; bool waiting = false;
         for (unsigned i = 0; i < RUM_TASK_CAPACITY * 4u && !waiting; ++i) {
             check(task_yield() && task_snapshot_read(&snapshot), "run console waiter");
             waiting = snapshot.event_waiters && object_stats().total.references[OBJECT_OPERATION] == 1;
@@ -118,7 +118,7 @@ static void exercise(const char *mode)
           !info.exit_status && !task_handle_count(parent), "user syscall assertions");
     check(task_foreground_end(parent) && task_reap_process(parent), "collect parent");
     if (orphan) {
-        struct task_snapshot snapshot;
+        static struct task_snapshot snapshot;
         for (unsigned i = 0; i < RUM_TASK_CAPACITY * 3u; ++i) {
             check(task_snapshot_read(&snapshot), "orphan snapshot");
             if (!snapshot.processes) break;

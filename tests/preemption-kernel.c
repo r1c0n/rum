@@ -41,7 +41,7 @@ static void check(bool condition, const char *name)
 static void nested_irq(void)
 {
     check(irq_in_handler(), "nested handler is marked active");
-    struct task_snapshot before, after;
+    static struct task_snapshot before, after;
     check(task_snapshot_read(&before), "snapshot before nested IRQs");
     uint32_t pages = pmm_stats().free_pages;
     /* Exercise a timer entry while another IRQ handler is still on the stack.
@@ -67,7 +67,7 @@ void interrupt_dispatch(struct exception_frame *frame)
        Neither that IRQ nor releasing the hold can switch the continuation. */
     cpu_interrupt_enable();
     task_id owner = task_current_id();
-    struct task_snapshot before, after;
+    static struct task_snapshot before, after;
     check(task_snapshot_read(&before) && task_switch_hold(), "syscall protected scope");
     void *temporary = kmalloc(64);
     check(temporary, "syscall temporary allocation");
@@ -233,7 +233,7 @@ void kernel_main(uint32_t magic, uint32_t information)
         check(task_foreground_end(children[0]) && task_reap_process(children[0]) && task_reap_process(children[1]),
               "reap inactive preempted owners");
         (void)task_reap();
-        struct task_snapshot snapshot;
+        static struct task_snapshot snapshot;
         check(task_snapshot_read(&snapshot) && snapshot.count == 2 && !snapshot.processes &&
               snapshot.created == snapshot.reaped && snapshot.created == snapshot.exited &&
               pmm_stats().free_pages == baseline && heap_stats().allocations == heap.allocations &&

@@ -134,7 +134,7 @@ static void run(bool cancel)
     check(information.termination == (cancel ? TASK_TERMINATION_CANCELLED : TASK_TERMINATION_EXIT) &&
           !information.exit_status && task_foreground_end(parent) && task_reap_process(parent), "user assertions and parent cleanup");
     check(task_wait_process(foreign, &information) && information.exit_status == 17 && task_reap_process(foreign), "foreign result preserved");
-    struct task_snapshot snapshot;
+    static struct task_snapshot snapshot;
     for (unsigned i = 0; i < 100; ++i) {
         check(task_snapshot_read(&snapshot), "read registry");
         if (!snapshot.processes) break;

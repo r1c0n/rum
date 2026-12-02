@@ -9,7 +9,7 @@
 #include <rum/session.h>
 #include <rum/object_handle.h>
 
-#define RUM_TASK_CAPACITY (RUM_PROCESS_LIMIT + 2u)
+#define RUM_TASK_CAPACITY (RUM_SYSTEM_THREAD_LIMIT + 2u)
 /* Five 100 Hz PIT ticks: nominally 50 ms; synchronous kernel work may delay it. */
 #define TASK_TIME_SLICE_TICKS 5u
 

@@ -73,7 +73,7 @@ static void exercise(const char *mode)
     check(info.termination == (cancel ? TASK_TERMINATION_CANCELLED : TASK_TERMINATION_EXIT) && !info.exit_status &&
           task_handle_count(parent) == 0, "user assertions and endpoint teardown");
     check(task_foreground_end(parent) && task_reap_process(parent), "collect parent");
-    struct task_snapshot snapshot;
+    static struct task_snapshot snapshot;
     for (unsigned i = 0; i < RUM_TASK_CAPACITY * 3u; ++i) {
         check(task_snapshot_read(&snapshot), "orphan snapshot");
         if (!snapshot.processes) break;

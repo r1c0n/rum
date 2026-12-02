@@ -26,9 +26,7 @@
 #define TASK_SLOTS RUM_TASK_CAPACITY
 #define EMERGENCY_STACK_SLOT (RUM_KERNEL_STACK_SLOTS - 1u)
 
-/* A process owns resources; its initial thread owns execution. Kernel workers
-   use the same resource container with PID zero. No shared-address-space user
-   threads are published yet. */
+/* Kernel workers use private process containers with PID zero. */
 struct process_state {
     task_id leader, foreground_waiter, collector;
     struct process_reference *reference;
@@ -73,7 +71,7 @@ struct task {
     enum task_wait_result wake_reason;
     struct process_state *process;
 };
-static struct process_state processes[TASK_SLOTS];
+static struct process_state processes[RUM_PROCESS_LIMIT + 2u];
 static struct task tasks[TASK_SLOTS];
 _Static_assert(sizeof(struct task) <= 256 && sizeof(struct process_state) <= RUM_PAGE_SIZE,
                "recheck the minimum-RAM thread and process record budget");
@@ -127,10 +125,15 @@ static void wake_task(struct task *task, enum task_wait_result reason)
 static void publish(struct task *slot, const struct task *prepared)
 {
     if (cpu_interrupt_save() & IF) cpu_halt();
-    processes[slot - tasks] = *prepared->process;
-    *slot = *prepared;
-    slot->process = &processes[slot - tasks];
-    slot->process->leader = slot->id;
+    for (unsigned i = 1; i < RUM_PROCESS_LIMIT + 2u; ++i) {
+        if (processes[i].leader) continue;
+        processes[i] = *prepared->process;
+        processes[i].leader = prepared->id;
+        *slot = *prepared;
+        slot->process = &processes[i];
+        return;
+    }
+    cpu_halt(); /* available_slot reserved capacity before publication. */
 }
 
 static bool new_stack(struct task *task, uint32_t slot)
@@ -210,6 +213,9 @@ bool task_initialize(void)
    owner, regardless of whether that owner is a kernel task or user process. */
 static struct task *available_slot(struct paging_space *space)
 {
+    unsigned owner = 2;
+    while (owner < RUM_PROCESS_LIMIT + 2u && processes[owner].leader) ++owner;
+    if (owner == RUM_PROCESS_LIMIT + 2u) return NULL;
     struct task *slot = NULL;
     for (uint32_t i = 2; i < TASK_SLOTS; ++i) {
         if (space && tasks[i].state != TASK_UNUSED && tasks[i].process->space == space) return NULL;
@@ -223,9 +229,10 @@ static struct task *available_slot(struct paging_space *space)
 static bool background_capacity(void)
 {
     if (current->process->kind != TASK_PROCESS) return true;
-    unsigned free = 0;
-    for (unsigned i = 2; i < TASK_SLOTS; ++i) free += tasks[i].state == TASK_UNUSED;
-    return free > 1;
+    unsigned owners = 0, slots = 0;
+    for (unsigned i = 2; i < RUM_PROCESS_LIMIT + 2u; ++i) owners += !processes[i].leader;
+    for (unsigned i = 2; i < TASK_SLOTS; ++i) slots += tasks[i].state == TASK_UNUSED;
+    return owners > 1 && slots > 1;
 }
 
 static bool valid_user_frame(const struct paging_space *space,
