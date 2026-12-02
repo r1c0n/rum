@@ -666,11 +666,12 @@ bool paging_user_protect(struct paging_space *space, uint32_t virtual,
     return success;
 }
 
-bool paging_user_release(struct paging_space *space, uint32_t virtual, uint32_t pages)
+static bool release_user_pages(struct paging_space *space, uint32_t virtual, uint32_t pages,
+                               bool retired_stack)
 {
     if (!user_page_range(virtual, pages)) return false;
     uint32_t saved = cpu_interrupt_save();
-    bool success = known_space(space) && space != &kernel_space && !space->buffer_users;
+    bool success = known_space(space) && space != &kernel_space && (retired_stack || !space->buffer_users);
     for (uint32_t i = 0; success && i < pages; ++i)
         if (!user_entry(space, virtual + i * PAGE_SIZE)) success = false;
     struct vm_registry next;
@@ -690,6 +691,18 @@ bool paging_user_release(struct paging_space *space, uint32_t virtual, uint32_t 
     }
     cpu_interrupt_restore(saved);
     return success;
+}
+
+bool paging_user_release(struct paging_space *space, uint32_t address, uint32_t pages)
+{
+    return release_user_pages(space, address, pages, false);
+}
+
+bool paging_release_worker_stack(struct paging_space *space, unsigned slot)
+{
+    uint32_t top;
+    return slot && thread_stack_top(slot, &top) && release_user_pages(space, top - RUM_USER_STACK_SIZE,
+        RUM_USER_STACK_SIZE / PAGE_SIZE, true);
 }
 
 uint32_t paging_user_page_count(const struct paging_space *space)
@@ -788,6 +801,7 @@ static bool user_bytes(const struct paging_space *space, uint32_t address,
         if (!entry || (writable && !(*entry & PAGING_WRITABLE))) return false;
         if (page == last) break;
     }
+    task_pin_user_range(space, address, bytes);
     return true;
 }
 

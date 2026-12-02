@@ -20,6 +20,7 @@ uint32_t object_rights_mask(uint32_t type)
     case RUM_OBJECT_PIPE_READER: case RUM_OBJECT_CONSOLE_INPUT: return RUM_RIGHT_INPUT;
     case RUM_OBJECT_PIPE_WRITER: case RUM_OBJECT_CONSOLE_OUTPUT: return RUM_RIGHT_OUTPUT;
     case RUM_OBJECT_PROCESS: return RUM_RIGHT_PROCESS;
+    case RUM_OBJECT_THREAD: return RUM_RIGHT_THREAD;
     case RUM_OBJECT_EVENT: case RUM_OBJECT_MUTEX: case RUM_OBJECT_SEMAPHORE: return RUM_RIGHT_SYNC;
     default: return 0;
     }

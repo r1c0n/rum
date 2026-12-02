@@ -18,6 +18,7 @@ struct fs_context;
 struct process_handles;
 struct rum_process_object_request;
 struct rum_process_object_information;
+struct rum_thread_request;
 enum task_state { TASK_UNUSED, TASK_RUNNABLE, TASK_RUNNING, TASK_BLOCKED, TASK_EXITED };
 enum task_kind { TASK_KERNEL, TASK_PROCESS };
 enum task_termination {
@@ -105,6 +106,9 @@ task_id task_current_id(void);
 task_id task_current_member_id(void);
 bool task_stack_in_region(const struct paging_space *, uint32_t caller_sp, uint32_t address, uint32_t bytes);
 bool task_current_is_process(void);
+rum_result_t task_thread_request(struct rum_thread_request *);
+void task_record_user_entry(const struct exception_frame *);
+void task_pin_user_range(const struct paging_space *, uint32_t address, size_t bytes);
 /* One mapping lease per in-flight syscall/thread; survives blocking and is
    released by termination if the syscall never returns. Begin requires IF. */
 bool task_user_buffers_begin(void);
