@@ -137,7 +137,7 @@ void kernel_main(uint32_t magic, uint32_t information)
         exercise("copywait", false, -1, true);
         exercise("threads", false, -1, false);
     }
-    const unsigned budgets[] = {0, 3, 4, 12, 19};
+    const unsigned budgets[] = {0, 3, 4, 12, 19, 20};
     for (unsigned i = 0; i < sizeof budgets / sizeof budgets[0]; ++i)
         exercise("thread-oom", false, (int)budgets[i], false);
     check(fs_unmount_disk() == FS_OK, "mount released after descendants exit");

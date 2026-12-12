@@ -40,11 +40,18 @@ _Static_assert(RUM_PROCESS_THREAD_LIMIT <=
                "user stacks, guards and TLS fit the address and commit budgets");
 
 /* From low to high each slot reserves TLS, guard, downward-growing stack.
-   Validate before multiplying. Only the initial stack is currently mapped. */
+   Validate before multiplying. */
 static inline bool thread_stack_top(uint32_t slot, uint32_t *top)
 {
     if (!top || slot >= RUM_PROCESS_THREAD_LIMIT) return false;
     *top = RUM_USER_STACK_TOP - slot * RUM_USER_THREAD_STRIDE;
+    return true;
+}
+static inline bool thread_tls_base(uint32_t slot, uint32_t *base)
+{
+    uint32_t top;
+    if (!base || !thread_stack_top(slot, &top)) return false;
+    *base = top - RUM_USER_THREAD_STRIDE;
     return true;
 }
 #endif

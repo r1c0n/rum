@@ -8,6 +8,7 @@
 #define USER_DATA_SELECTOR   0x23
 #define TSS_SELECTOR         0x28
 #define DOUBLE_FAULT_TSS_SELECTOR 0x30
-#define GDT_ENTRY_COUNT      7
+#define USER_TLS_SELECTOR(slot) (0x3B + (slot) * 8)
+#define GDT_ENTRY_COUNT      11
 
 #endif

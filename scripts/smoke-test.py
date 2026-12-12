@@ -498,7 +498,7 @@ def user_address_space_test(stream, symbols, artifacts, mode, serial_text):
 def cpu_tables_test(stream, symbols, artifacts, mode, live=False, user_abi=False, double_fault=False):
     registers = qmp_command(stream, "human-monitor-command", {"command-line": "info registers"})
     (artifacts / f"{mode}-cpu.txt").write_text(registers)
-    for name, expected_base, expected_limit in (("GDT", symbols["rum_gdt"], 55),
+    for name, expected_base, expected_limit in (("GDT", symbols["rum_gdt"], 87),
                                                ("IDT", symbols["idt"], 2047)):
         match = re.search(rf"\b{name}=\s*([0-9a-fA-F]+)\s+([0-9a-fA-F]+)", registers)
         if not match or tuple(int(value, 16) for value in match.groups()) != (expected_base, expected_limit):
@@ -514,7 +514,7 @@ def cpu_tables_test(stream, symbols, artifacts, mode, live=False, user_abi=False
     cr4 = re.search(r"\bCR4=([0-9a-fA-F]+)", registers)
     if not cr0 or not cr4 or int(cr0[1], 16) & 0xE != 0xE or int(cr4[1], 16) & 0x40600:
         raise RuntimeError("Integer-only CPU policy is not enforced")
-    gdt = dump_ram(stream, symbols["rum_gdt"], 56, artifacts / f"{mode}-gdt.bin")
+    gdt = dump_ram(stream, symbols["rum_gdt"], 88, artifacts / f"{mode}-gdt.bin")
     if gdt[:40] != struct.pack("<QQQQQ", 0, 0x00CF9B000000FFFF, 0x00CF93000000FFFF,
                               0x00CFFB000000FFFF, 0x00CFF3000000FFFF):
         raise RuntimeError("Unexpected GDT descriptors")
@@ -524,8 +524,13 @@ def cpu_tables_test(stream, symbols, artifacts, mode, live=False, user_abi=False
     double_base = symbols["rum_double_fault_tss"]
     expected_double = struct.pack("<HHBBBB", 103, double_base & 0xFFFF, (double_base >> 16) & 0xFF,
                                   0x8B if double_fault else 0x89, 0, double_base >> 24)
-    if gdt[40:48] != expected_tss or gdt[48:] != expected_double:
+    if gdt[40:48] != expected_tss or gdt[48:56] != expected_double:
         raise RuntimeError("Wrong TSS descriptor or missing hardware busy flag")
+    for slot in range(4):
+        address = 0xC0000000 - (slot + 1) * 0x12000
+        tls = struct.pack("<HHBBBB", 4095, address & 65535, address >> 16 & 255, 0xF3, 0x40, address >> 24)
+        if gdt[56 + slot * 8:64 + slot * 8] != tls:
+            raise RuntimeError(f"Invalid TLS descriptor for slot {slot}")
     task_register = re.search(r"\bTR\s*=\s*([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)", registers)
     expected_register = (0x30, double_base, 103) if double_fault else (0x28, base, 103)
     if not task_register or tuple(int(value, 16) for value in task_register.groups()) != expected_register:

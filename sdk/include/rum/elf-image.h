@@ -14,6 +14,7 @@ struct rum_elf_segment {
 };
 struct rum_elf_plan {
     uint32_t entry, count, pages;
+    bool tcb;
     struct rum_elf_segment segments[RUM_ELF_PROGRAM_LIMIT];
 };
 
@@ -46,8 +47,10 @@ static inline bool rum_elf_make_plan(const struct rum_elf_header *header,
         const struct rum_elf_program *program = &programs[i];
         if (program->type == RUM_ELF_PT_NULL) continue;
         if (program->type == RUM_ELF_PT_GNU_STACK) {
-            if (stack || program->flags != (RUM_ELF_PF_R | RUM_ELF_PF_W) ||
+            if (stack || (program->flags & ~RUM_ELF_PF_TCB_V1) != (RUM_ELF_PF_R | RUM_ELF_PF_W) ||
                 program->file_bytes || program->memory_bytes) return false;
+            plan->tcb = (program->flags & RUM_ELF_PF_TCB_V1) != 0;
+            if (plan->tcb && ++plan->pages > RUM_ABI_MEMORY_BYTES / RUM_ABI_PAGE_SIZE) return false;
             stack = true; continue;
         }
         if (program->type != RUM_ELF_PT_LOAD || program->file_bytes > program->memory_bytes ||

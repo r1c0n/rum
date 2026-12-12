@@ -698,11 +698,12 @@ bool paging_user_release(struct paging_space *space, uint32_t address, uint32_t 
     return release_user_pages(space, address, pages, false);
 }
 
-bool paging_release_worker_stack(struct paging_space *space, unsigned slot)
+bool paging_release_worker_stack(struct paging_space *space, unsigned slot, bool with_tls)
 {
-    uint32_t top;
-    return slot && thread_stack_top(slot, &top) && release_user_pages(space, top - RUM_USER_STACK_SIZE,
-        RUM_USER_STACK_SIZE / PAGE_SIZE, true);
+    uint32_t top, base;
+    if (!slot || !thread_stack_top(slot, &top) || !thread_tls_base(slot, &base)) return false;
+    if (with_tls && !release_user_pages(space, base, 1, true)) return false;
+    return release_user_pages(space, top - RUM_USER_STACK_SIZE, RUM_USER_STACK_SIZE / PAGE_SIZE, true);
 }
 
 uint32_t paging_user_page_count(const struct paging_space *space)

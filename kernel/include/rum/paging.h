@@ -74,7 +74,7 @@ bool paging_user_protect(struct paging_space *space, uint32_t virtual,
                          uint32_t pages, uint32_t flags);
 bool paging_user_release(struct paging_space *space, uint32_t virtual, uint32_t pages);
 /* Scheduler only. The worker is inactive and no syscall retains its slot. */
-bool paging_release_worker_stack(struct paging_space *, unsigned slot);
+bool paging_release_worker_stack(struct paging_space *, unsigned slot, bool with_tls);
 uint32_t paging_user_page_count(const struct paging_space *space);
 
 /* Trusted kernel packets, never user pointers. Serialized transaction over the

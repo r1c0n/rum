@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <rum/abi/elf.h>
 #include <rum/cpu.h>
+#include <rum/cpu_layout.h>
 #include <rum/elf.h>
 #include <rum/heap.h>
 #include <rum/interrupts.h>
@@ -169,6 +170,11 @@ static void inspect_process(const struct task_process *process)
     check(!paging_user_accessible(process->space, RUM_USER_STACK_GUARD_BASE,
                                   RUM_PAGE_SIZE, false), "unmapped user stack guard");
 
+    uint32_t tls = RUM_USER_STACK_GUARD_BASE - RUM_PAGE_SIZE;
+    unique_frame(frames, &frame_count, process->space, tls);
+    check(process->user_frame.core.gs == USER_TLS_SELECTOR(0) &&
+          paging_user_accessible(process->space, tls, RUM_PAGE_SIZE, true), "initial GS and TLS mapping");
+    zero_range(process->space, tls + 8, RUM_PAGE_SIZE - 8);
     uint32_t strings = RUM_USER_STACK_TOP - arguments.string_bytes;
     uint32_t words_count = arguments.argc + RUM_ABI_STACK_FIXED_WORDS;
     uint32_t words_bytes = words_count * sizeof(uint32_t);

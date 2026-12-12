@@ -2,6 +2,7 @@
 #include <rum/gdt.h>
 #include <rum/memory.h>
 #include <rum/memory_layout.h>
+#include <rum/process_limits.h>
 
 /* Writable: loading TR marks the TSS descriptor busy. Segment accessed bits
    are preset; kernel and user code/data remain flat 32-bit segments. */
@@ -34,6 +35,19 @@ static struct gdt_entry tss_descriptor(const struct i386_tss *tss)
 void gdt_initialize(void)
 {
     if (initialized) return;
+    /* Fixed slot addresses repeat in every private CR3. Restoring GS from
+       the trusted interrupt frame selects the slot without rewriting the GDT. */
+    _Static_assert((USER_TLS_SELECTOR(RUM_PROCESS_THREAD_LIMIT) >> 3) == GDT_ENTRY_COUNT,
+                   "one descriptor per TLS slot");
+    for (unsigned i = 0; i < RUM_PROCESS_THREAD_LIMIT; ++i) {
+        uint32_t base;
+        if (!thread_tls_base(i, &base)) cpu_halt();
+        rum_gdt[USER_TLS_SELECTOR(i) >> 3] = (struct gdt_entry){
+            .limit_low = RUM_THREAD_TLS_SIZE - 1, .base_low = (uint16_t)base,
+            .base_middle = (uint8_t)(base >> 16), .base_high = (uint8_t)(base >> 24),
+            .access = 0xF3, .limit_flags = 0x40,
+        };
+    }
     memset(&rum_tss, 0, sizeof rum_tss);
     memset(&rum_double_fault_tss, 0, sizeof rum_double_fault_tss);
     rum_tss.ss0 = KERNEL_DATA_SELECTOR;
