@@ -633,7 +633,8 @@ build/tests/lifecycle-image.o: tests/lifecycle-image.s build/tests/user/lifecycl
 	@mkdir -p $(@D)
 	$(AS) $< -o $@
 build/tests/lifecycle.elf: build/tests/lifecycle-kernel.o build/tests/lifecycle-image.o build/tests/fs-backend.o $(filter-out build/tests/fault-trigger.o,$(FAULT_COMMON)) $(LINKER_SCRIPT)
-	$(CC) -T $(LINKER_SCRIPT) -nostdlib -ffreestanding -no-pie -Wl,--build-id=none $(filter %.o,$^) -lgcc -o $@
+	$(CC) -T $(LINKER_SCRIPT) -nostdlib -ffreestanding -no-pie -Wl,--build-id=none \
+	    -Wl,--wrap=paging_kernel_stack_allocate $(filter %.o,$^) -lgcc -o $@
 	grub-file --is-x86-multiboot $@
 build/tests/lifecycle-ids.elf: build/tests/lifecycle-ids-kernel.o $(filter-out build/tests/fault-trigger.o build/kernel/process/task.o,$(FAULT_COMMON)) $(LINKER_SCRIPT)
 	$(CC) -T $(LINKER_SCRIPT) -nostdlib -ffreestanding -no-pie -Wl,--build-id=none $(filter %.o,$^) -lgcc -o $@

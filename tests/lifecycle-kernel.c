@@ -5,6 +5,8 @@
 #include <rum/memory.h>
 #include <rum/multiboot.h>
 #include <rum/pic.h>
+#include <rum/pipe.h>
+#include <rum/object.h>
 #include "test-files.h"
 #include <rum/serial.h>
 #include <rum/task.h>
@@ -22,6 +24,19 @@ static void check(bool condition, const char *name)
 {
     if (condition) return;
     serial_writestring("rum_lifecycle_failed: "); serial_writestring(name); serial_writestring("\n"); cpu_halt();
+}
+/* Inject the same stop as Ctrl+C after allocation, before publication. */
+static bool cancel_construction;
+bool __real_paging_kernel_stack_allocate(uint32_t slot);
+bool __wrap_paging_kernel_stack_allocate(uint32_t slot);
+bool __wrap_paging_kernel_stack_allocate(uint32_t slot)
+{
+    bool allocated = __real_paging_kernel_stack_allocate(slot);
+    if (allocated && cancel_construction) {
+        cancel_construction = false;
+        check(task_current_is_process() && task_cancel_foreground(), "cancel during construction");
+    }
+    return allocated;
 }
 static void number(uint32_t value)
 {
@@ -117,6 +132,58 @@ static void exercise(const char *mode, bool session, int free_frames, bool copy)
           "processes, handles, cwd references, heap and private pages return to baseline");
     if (mode[0] == 'i') check(fs_test_backend_data_calls() == calls, "invalid packets never reach disk backend");
 }
+static void group_case(const char *mode, enum task_termination reason, bool constructing)
+{
+    serial_writestring("rum_lifecycle_case "); serial_writestring(mode); serial_writestring("\n");
+    uint32_t pages = pmm_stats().free_pages;
+    struct heap_statistics heap = heap_stats();
+    struct fs_statistics fs = fs_stats();
+    struct object_statistics objects = object_stats();
+    struct paging_statistics vm = paging_stats();
+    struct task_process process;
+    args = arguments(mode, 0);
+    check(elf_load_process(lifecycle_asset_start, lifecycle_asset_end - lifecycle_asset_start, &args, &process) &&
+          paging_user_allocate(process.space, PAGE, 1, PAGING_WRITABLE), "load teardown group");
+    task_id leader = task_create_foreground_process(&process);
+    check(leader && task_snapshot_read(&snapshot), "publish group leader");
+    uint32_t created = snapshot.created;
+    cancel_construction = constructing;
+    if (!constructing) {
+        bool cancel = reason == TASK_TERMINATION_CANCELLED;
+        unsigned attempts = 0;
+        do {
+            check(++attempts <= 100 && task_yield() && task_snapshot_read(&snapshot) &&
+                  !snapshot.states[TASK_EXITED], "reach concurrent waits");
+        } while (snapshot.event_waiters != 3 || snapshot.deadline_waiters != (unsigned)cancel);
+        check(pipe_stats().read_waiters == 1 && paging_stats().buffer_users == (cancel ? 4u : 3u),
+              "pipe, mutex and join hold live syscall buffers");
+        if (cancel) {
+            check(task_cancel_foreground() && task_cancel_foreground() && task_snapshot_read(&snapshot) &&
+                  !snapshot.event_waiters && !snapshot.deadline_waiters && !snapshot.states[TASK_EXITED] &&
+                  pipe_stats().read_waiters == 1 && paging_stats().buffer_users == 4,
+                  "repeated cancellation unlinks waits without releasing suspended operations");
+        } else {
+            unsigned go = 1;
+            check(paging_copy_to_user(process.space, PAGE, &go, sizeof go), "release running worker");
+        }
+    }
+    struct task_information info;
+    check(task_wait_process(leader, &info) && info.termination == reason &&
+          info.exit_status == (reason == TASK_TERMINATION_EXIT ? -37 : 0) &&
+          info.fault.vector == (reason == TASK_TERMINATION_FAULT ? 6u : 0u), "group outcome");
+    check(!cancel_construction && task_snapshot_read(&snapshot) && snapshot.count == 3 &&
+          snapshot.created == created + (constructing ? 0 : 3) && !snapshot.event_waiters &&
+          !snapshot.deadline_waiters && !task_handle_count(leader) && !pipe_stats().pipes &&
+          !paging_stats().buffer_users, "completion follows worker and operation cleanup");
+    check(task_foreground_end(leader) && task_reap_process(leader), "collect group");
+    struct object_statistics after = object_stats();
+    check(!memcmp(&objects, &after, sizeof objects) && paging_stats().spaces == vm.spaces &&
+          paging_stats().user_pages == vm.user_pages &&
+          fs_stats().objects == fs.objects && fs_stats().references == fs.references &&
+          heap_stats().allocations == heap.allocations && heap_stats().used_bytes == heap.used_bytes &&
+          pmm_stats().free_pages + (heap_stats().mapped_bytes - heap.mapped_bytes) / RUM_PAGE_SIZE == pages,
+          "group handles, objects, TLS, stacks and pages return to baseline");
+}
 void kernel_main(uint32_t magic, uint32_t information)
 {
     terminal_initialize(); serial_initialize(); idt_initialize(); pic_initialize(); timer_initialize();
@@ -136,6 +203,11 @@ void kernel_main(uint32_t magic, uint32_t information)
         exercise("oom", false, 0, false);
         exercise("copywait", false, -1, true);
         exercise("threads", false, -1, false);
+        group_case("group-cancel", TASK_TERMINATION_CANCELLED, false);
+        group_case("group-fault", TASK_TERMINATION_FAULT, false);
+        group_case("group-exit", TASK_TERMINATION_EXIT, false);
+        group_case("cancel-create", TASK_TERMINATION_CANCELLED, true);
+        group_case("cancel-spawn", TASK_TERMINATION_CANCELLED, true);
     }
     const unsigned budgets[] = {0, 3, 4, 12, 19, 20};
     for (unsigned i = 0; i < sizeof budgets / sizeof budgets[0]; ++i)
