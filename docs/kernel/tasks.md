@@ -1,11 +1,12 @@
 # Kernel tasks and process records
 
-rum has a single-CPU scheduler with timer-driven user-process preemption. The boot task supervises the
-userspace shell, an uptime worker updates the status row, and an idle task sleeps
-when no work is ready. Up to 16 worker records can hold a kernel task or a user
-process. The recovery shell runs in the boot task.
+rum schedules threads on one CPU. The boot task supervises the userspace shell
+and runs recovery. An uptime worker updates the status row. Idle sleeps when
+no work is ready. The scheduler has 16 process containers and 32 execution
+slots shared by kernel workers and user processes. Boot and idle have separate
+permanent records.
 
-User processes receive five PIT ticks per dispatch, nominally 50 ms. A running
+User threads receive five PIT ticks per dispatch, nominally 50 ms. A running
 kernel task keeps the CPU until it yields, waits or exits. Interrupts during
 kernel execution leave scheduling requests pending; an outer return to user
 mode can service them once protected work has finished. Bounded synchronous
@@ -16,14 +17,14 @@ I/O can therefore delay scheduling.
 The scheduler's private records separate process resources from thread execution.
 `process_state` owns the PID, parent relationship, address space, working
 directory, handles, termination result, cancellation request, and shell-session
-state. The schedulable `task` is its initial thread: it owns the kernel stack,
+state. Each schedulable `task` owns its kernel stack,
 saved context, user frame, run state, wait registration, and switch holds.
 
-There is one initial thread per process. Kernel workers use the same resource
-container with PID zero; idle has no working directory. The two bounded pools
-are published together with interrupts disabled, and cleared together only
-after execution has switched away. Public task queries still combine both
-records, so diagnostics and existing callers keep their interface.
+The initial thread identifies the process to its parent. Up to three
+[user workers](threading.md) can share that process. A worker's execution
+slot becomes reusable after its stacks are reclaimed, even if a handle still
+retains the result. Kernel workers each have a container with PID zero.
+Idle has no working directory.
 
 See [Scheduling safety](scheduling.md) for protected operations and the rules
 for adding a scheduling point.
@@ -33,7 +34,8 @@ for adding a scheduling point.
 | Boot | 0 | Borrows kernel space | Initializes the kernel, supervises the shell, runs recovery |
 | Idle | 0 | Borrows kernel space | Sleeps with `sti; hlt` |
 | Kernel worker | 0 | Borrows kernel space or owns a private space | Calls a trusted C entry function |
-| User process | Positive | Owns a private space | Restores a trusted user frame and enters ring 3 |
+| Initial user thread | Positive | Process owns a private space | Enters the ELF with its argument stack |
+| User worker | Same PID | Shares the process space | Enters ring 3 with its own stack and argument in EAX |
 
 The ELF loader can prepare a private address space and trusted frame for this
 path. The shell's `run` command publishes a foreground child through a syscall,
@@ -116,7 +118,7 @@ private-table, user-page, and kernel-stack ownership.
 The record becomes runnable only after validation and complete stack setup. A
 failed call publishes nothing and leaves the prepared address space with the
 caller. A successful record receives a monotonically increasing task ID, a
-positive process ID, and the current task as its parent.
+positive process ID, and the creating process's initial thread as its parent.
 
 When the scheduler first selects the process, it switches CR3, updates TSS.ESP0,
 and runs `interrupt_enter`. That assembly helper replaces the bootstrap kernel
@@ -187,15 +189,16 @@ and tick rounding are described in [process syscalls](../sdk/process-syscalls.md
 ## Exit and cleanup
 
 Returning from a kernel entry is equivalent to `task_exit()`. Call
-`task_exit_with_status(status)` to retain a signed result. Exit closes every
-file/stream handle with IRQs enabled, then marks the record and switches to a
-surviving context; it never frees the stack or CR3
-that the CPU is still using.
+`task_exit_with_status(status)` to retain a signed result. Process exit wakes
+blocked siblings and waits for workers to retire before closing the shared
+handle tables with IRQs enabled. A user worker can instead call
+`RUM_THREAD_EXIT` to leave its siblings and their handles intact. Both paths
+switch to a surviving context before releasing the outgoing stack.
 
 An exception whose saved CS came from ring 3 follows the same switch-first rule.
 The process becomes exited with `TASK_TERMINATION_FAULT`, and its vector, error
-code, CR2 page-fault address, EIP, ESP, and complete user frame remain available
-to trusted kernel callers. A userspace parent receives only the fault vector.
+code, CR2 page-fault address, EIP and ESP remain available to trusted kernel
+callers. A userspace parent receives only the fault vector.
 An exception from ring 0 still enters the kernel panic path,
 including a kernel fault that occurs while serving a process.
 
@@ -246,8 +249,9 @@ an IRQ-safe count without following backend objects.
 
 ## Working directories
 
-The boot task starts at `/`. Each worker or process inherits its creator's
-working directory as an independent referenced context. Use
+The boot task starts at `/`. Each kernel worker or new process inherits its
+creator's working directory as an independent referenced context. All threads
+of a process share that context. Use
 `task_current_filesystem()` in foreground kernel code and `fs_context_chdir`
 to change it. A child's change leaves the parent unchanged. Idle owns no
 working directory.

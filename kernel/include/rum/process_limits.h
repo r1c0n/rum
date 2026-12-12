@@ -12,8 +12,7 @@
 #define RUM_PROCESS_ARGUMENT_LIMIT RUM_ABI_ARGUMENT_LIMIT
 #define RUM_PROCESS_ARGUMENT_BYTES RUM_ABI_ARGUMENT_BYTES
 #define RUM_PROCESS_FILE_LIMIT     RUM_ABI_HANDLE_LIMIT /* Includes streams. */
-/* Non-permanent execution contexts share this budget, including kernel workers.
-   The current one-thread launcher still uses the smaller process registry. */
+/* Initial threads, user siblings and kernel workers share this execution budget. */
 #define RUM_SYSTEM_THREAD_LIMIT    32
 #define RUM_PROCESS_THREAD_LIMIT   4 /* Includes the initial thread. */
 #define RUM_KERNEL_STACK_SLOTS     (RUM_SYSTEM_THREAD_LIMIT + 2) /* Idle and emergency. */

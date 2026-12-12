@@ -1,19 +1,22 @@
 # Threading contract for rum 0.9
 
-rum currently launches one user thread per process. This page defines the
-limits, ownership and wire formats for adding siblings. The kernel implements
-the stack reservation and the synchronization service. Userspace thread and
-synchronization calls remain planned.
+Each process starts with one thread and can create up to three workers through
+[`RUM_SYS_THREAD`](#wire-contract). They share the address space, handles and
+working directory. Each has a separate stack, register frame and scheduler
+state. The current C runtime still assumes a single caller. Use a dedicated
+assembly entry and raw syscalls for worker code until the SDK supports threads.
+Events, mutexes and semaphores are available inside the kernel.
 
 ## Capacity on a 16 MiB machine
 
-Keep the 16 process/worker containers. Reserve 32 execution slots system-wide
+There are 16 process/worker containers and 32 execution slots system-wide
 for initial threads, sibling threads and kernel workers combined, with up to
 four threads per process including its initial thread. Boot and idle have
 permanent records outside that limit. Count constructing and retiring slots
 against their limits until rollback or reclamation completes. A retained join
 handle holds a completion record and consumes an object slot, independently
-of execution capacity. Keep the foreground launch reserve across both pools.
+of execution capacity. Background launches leave room in both pools for a
+foreground program. Worker creation also leaves the last execution slot free.
 
 | Resource | Reservation | Physical cost at capacity |
 | --- | --- | --- |
@@ -23,7 +26,7 @@ of execution capacity. Keep the foreground launch reserve across both pools.
 | Private stack tables and directories | One stack-window table and one directory per process | Up to 16 × 8 KiB |
 | Scheduler metadata | Up to 34 thread records and 18 process containers | Budget 256 bytes per execution record and 4 KiB per container |
 
-The mapped stacks, TLS and page structures total **713 frames (2,852 KiB)** including
+The maximum is **713 frames (2,852 KiB)** including future TLS,
 private directories and stack tables. The scheduler record budget adds at most
 80.5 KiB. Boot's existing 16 KiB stack is part of the kernel image. These are
 bounds on threading overhead. The kernel, page allocator, VM metadata, object
@@ -43,7 +46,8 @@ The 64 KiB below top is the stack, the next page down is its guard, and the
 page below the guard is reserved for TLS. All four slots fit in one PDE.
 Stack and TLS pages are process-owned mappings with thread-specific lifetime.
 Only kernel construction may install them. User VM operations must reject
-their release or reprotection. The existing launcher maps only slot zero's stack.
+their release or reprotection. The ELF launcher maps slot zero. Each successful
+worker creation maps one more stack. TLS pages remain unmapped.
 
 ## Owners and protection
 
@@ -63,7 +67,7 @@ The initial task identifies the process in parent, session and job lookups.
 Process listings and memory totals count that owner once. Scheduler snapshots
 also count each execution stack and wait registration. The launcher and reaper
 still allocate and release the initial task and process container together.
-Step 4 separates those lifetimes for userspace workers.
+Each worker returns its execution slot independently of the process and its handles.
 
 ### Concurrent access
 
@@ -146,27 +150,35 @@ acquire a sleepable lock before adding siblings.
 
 ## Thread creation, completion and process exit
 
-Creation targets the caller's process. Reserve capacity, a fresh nonzero TID,
-a handle slot and mappings before publication. Validate packet input and
-writable output, retain the process and prepare both stacks privately. Publish
-the handle and runnable thread together. Any failure restores the previous
-counts and leaves the output unchanged. A TID is informational. Only a valid
-typed handle grants access. Exhaustion fails before an ID wraps.
+Creation targets the caller's process. The kernel checks the packet and mapped
+program address, builds both stacks and the saved frame privately, then publishes
+the handle and runnable thread together. A failure rolls back the allocations
+and leaves the packet unchanged. A full handle table returns `EMFILE`. A thread
+limit or insufficient memory returns `ENOMEM`. TIDs are nonzero and never
+recycled. Exhaustion returns `EOVERFLOW`. Only the typed handle grants access.
 
-The worker starts at a user runtime trampoline supplied in the create packet.
-On i386 the kernel supplies the opaque argument in EAX, a 16-byte-aligned ESP
-at the top of its own stack, and the normal sanitized user selectors and flags.
-The trampoline calls the C entry with its argument, then passes its signed
-return value to thread exit. The SDK owns any startup record until the worker
-has copied it. Never read a kernel address or user-supplied register frame to
-construct that context.
+On i386, execution begins at `start` with a 16-byte-aligned ESP at the top of
+the new stack, sanitized selectors and flags, and the 32-bit `argument` in EAX.
+The kernel never dereferences this value. If it identifies shared data, the
+caller must keep that data alive. There is no return address. An assembly stub
+must arrange the C calling convention and finish with `RUM_THREAD_EXIT`.
+See [the test entry](../../tests/thread-entry.s) and
+[its worker](../../tests/thread-user.c). The initial thread keeps the original
+ELF stack and cannot use thread exit.
 
-Worker exit releases only that thread's wait, I/O, VM lease and mutex ownership.
-Switch away before reclaiming its stacks and TLS. Publish the join result
-after reclamation. A join observes the retained result, including on repeated
-joins through aliases. Closing the last user handle lets a live worker finish.
-Self-join fails with EINVAL. The initial thread keeps its released startup
-contract. An explicit thread exit from the initial thread fails with EINVAL.
+Worker exit releases its wait, active I/O, VM lease and mutex ownership.
+Another thread reclaims both stacks after the switch. A saved user ESP or
+pending syscall buffer in that stack defers reclamation until the last borrower
+leaves it. Joining while using the target stack returns `EBUSY` to avoid
+waiting for one's own buffer or ESP. Self-join and initial-thread exit return
+`EINVAL`.
+
+After reclamation all joiners wake with the same signed status. Joining never
+consumes the result. A duplicate with WAIT can join again, including after the
+execution slot is reused. Closing a handle leaves any already registered join
+intact. Closing the last handle without joining lets the worker finish and
+discards its result when no operation references remain. Closed tokens return
+`EBADF`, insufficient rights or requested inheritance return `EACCES`.
 
 Returning from main, calling `rum_exit` on any thread, a user fault or accepted
 process cancellation initiates process-wide shutdown. The first such decision
@@ -218,13 +230,18 @@ on either side of a grant and checks both the semaphore count and mutex abandonm
 
 ## Wire contract
 
-The proposed packets live in `sdk/include/rum/abi/thread.h`. Each request
-starts with version 1 and its exact byte size. Validate the whole writable
-packet, copy it once, reject unknown operations, and require unused, output
-and reserved fields to be zero on entry. Validate the operation's type and
-rights before side effects. A timeout of zero polls, 0xffffffff waits
-indefinitely, and other values are relative milliseconds up to the existing
-24-hour sleep limit. Round positive waits up using checked tick arithmetic.
+Syscall 40 (`RUM_SYS_THREAD`) takes a readable and writable 48-byte
+`struct rum_thread_request` from [thread.h](../../sdk/include/rum/abi/thread.h)
+in EBX. Set ECX and EDX to zero. Set `version` to 1, `size` to 48 and
+`operation` to a `RUM_THREAD_*` value. Clear all unused, reserved and output
+fields before each call. Success returns zero and copies back the packet.
+An invalid packet layout or operation returns `-RUM_EINVAL`. An inaccessible
+packet or unmapped start address returns `-RUM_EFAULT`.
+
+For JOIN, zero polls and `RUM_WAIT_FOREVER` (0xffffffff) waits indefinitely.
+Other values are milliseconds rounded up using the PIT sleep conversion.
+Durations over 24 hours return `-RUM_ERANGE`. A live QUERY returns zero in
+both `finished` and `status`.
 
 | Thread operation | Inputs | Success output |
 | --- | --- | --- |
@@ -233,6 +250,8 @@ indefinitely, and other values are relative milliseconds up to the existing
 | EXIT | Signed `status` | Worker never returns |
 | QUERY | Thread handle with QUERY | TID, `finished` (0 or 1), status if finished |
 | JOIN | Thread handle with WAIT, `timeout_ms` | Same completed result as QUERY, or ETIMEDOUT on an unsatisfied poll/deadline |
+
+The following synchronization operations currently take kernel-resident packets.
 
 | Synchronization operation | Rules |
 | --- | --- |
@@ -260,9 +279,6 @@ Thread and synchronization objects reserve type values 8–11. Grants only
 shrink on duplication. The first interface confines them to one process,
 including during spawn. Calls 0–39, the initial ELF frame, descriptors 0–2,
 process waits and the released 80-byte resource packet retain their ABI.
-The v1 aggregate counts include synchronization objects. Its eight existing
-type bins keep their original meanings.
-A separate 40-byte `rum_thread_resources` snapshot reports the caller's live
-and blocked threads and distinct local handles' objects by the four new kinds.
-Reserve a separate dispatch operation for that packet when implementing it.
-Advertise SDK features only once their calls are available.
+The v1 aggregate counts include thread and synchronization objects. Its eight
+existing type bins keep their original meanings. The 40-byte
+`rum_thread_resources` layout is reserved for future diagnostics.

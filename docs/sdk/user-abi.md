@@ -1,9 +1,5 @@
 # User ABI and ELF programs
 
-[Resource diagnostics](resource-diagnostics.md) documents the caller-local,
-fixed-width `rum_resources` interface (syscall 39). Existing calls and packets
-keep their numbers and layouts.
-
 rum builds freestanding i386 user executables with a separate startup, runtime,
 linker script, and public include tree. The kernel validates and maps stripped
 ELF files from the root FAT16 volume, constructs their initial stacks, enters the
@@ -143,7 +139,7 @@ Every general register except EAX is preserved by the kernel return contract.
 Flags are unspecified. The user C primitive also preserves the usual i386
 callee-saved registers.
 
-| Number | Wrapper | Arguments | Result |
+| Number | Interface | Arguments | Result |
 | --- | --- | --- | --- |
 | 0 | `rum_exit(status)` | Signed exit status | Does not return |
 | 1 | `rum_read(handle, buffer, capacity)` | Writable user buffer | Bytes read |
@@ -180,11 +176,31 @@ callee-saved registers.
 | 32 | `rum_vm_allocate(request)` | Writable versioned memory packet; zero remaining registers | Zero; selected address and rounded size returned in packet |
 | 33 | `rum_vm_release(address, bytes)` | Versioned release packet; zero remaining registers | Zero; exact dynamic region released |
 | 34 | `rum_vm_protect(address, bytes, protection)` | Readable versioned protection packet; zero remaining registers | Zero; exact dynamic region permissions updated |
+| 35 | `rum_clock(request)` | Writable clock packet | Zero, PIT ticks and frequency in packet |
+| 36 | `rum_object_*` | Typed handle request | Zero, requested handle or information |
+| 37 | Object I/O | Handle, operation and buffer in an I/O packet | Transfer count or operation result |
+| 38 | `rum_process_*` | Process object request | Handle, information or wait result according to operation |
+| 39 | `rum_resources(information)` | Writable 80-byte [resource snapshot](resource-diagnostics.md) | Zero, counts for the calling process |
+| 40 | `RUM_SYS_THREAD` | Writable 48-byte [thread request](../kernel/threading.md#wire-contract) | Zero, results in packet. Successful worker exit never returns. |
+
+### Starting a worker
+
+Use `<rum/abi/thread.h>` and pass a request to
+`rum_syscall3(RUM_SYS_THREAD, (uintptr_t)&request, 0, 0)`. A worker shares its
+process's PID, mappings, descriptors, typed handles and current directory.
+`RUM_THREAD_SELF` returns its own TID. The initial thread keeps the ELF entry
+stack described below. A worker starts with its argument in EAX and an empty
+stack. Use an assembly entry, call `RUM_THREAD_EXIT` to finish the worker, and
+close the returned handle after joining. Calling `rum_exit` ends the process.
+
+The SDK does not yet supply a worker trampoline or thread-safe C runtime.
+Avoid concurrent use of the allocator, stdio and shared error state.
+
+### Buffers and return values
 
 See [User virtual memory](virtual-memory.md) for allocation, region ownership,
 page rounding, quotas and cleanup. Protection supports read-only and read/write;
-retained syscall buffers exclude release/protection with `EBUSY`. A `malloc`
-runtime remains separate work.
+retained syscall buffers exclude release/protection with `EBUSY`.
 
 Handles 0, 1, and 2 are standard input, output, and error. A nonnegative result
 means success. A negative result is the negation of a `RUM_E*` value from

@@ -1,6 +1,6 @@
 # Scheduling safety
 
-rum preempts user processes on one CPU. Each dispatch gets five PIT ticks,
+rum preempts user threads on one CPU. Each dispatch gets five PIT ticks,
 nominally 50 ms at 100 Hz. Kernel execution remains cooperative: a tick during
 a syscall or kernel worker records pending work and resumes that kernel code.
 Only an outer return to userspace or an explicit safe scheduling point can
@@ -8,8 +8,9 @@ select another task.
 
 ## Resource owners
 
-Each user process has one initial thread. The private process and thread records
-occupy separate bounded pools with a one-to-one relationship for now.
+One process record supports an initial thread and up to three workers. Each
+thread has its own execution record. See [threading](threading.md) for stack
+layout, capacity and join semantics.
 
 | State | Owner | Lifetime |
 | --- | --- | --- |
@@ -20,35 +21,35 @@ occupy separate bounded pools with a one-to-one relationship for now.
 | Open description, shared offset/error and backend pin | Referenced by descriptor aliases across processes | Final alias releases the backend pin |
 | Termination result, cancellation and console membership | Process resource record | Publication through reaping |
 | Root shell, foreground owner and return references | Referenced console session/member records | Publication through exit; final detach at reaping |
-| Kernel stack, saved kernel context and user CPU frame | Initial thread | Prepared privately, released after switching away |
-| Runnable/blocked/exited state and event registration | Initial thread | Scheduler publication through reaping |
-| Switch-hold nesting count | Initial thread | Balanced within one nonblocking kernel operation |
+| Kernel stack, saved kernel context and user CPU frame | Each thread | Prepared privately, released after switching away |
+| Runnable/blocked/exited state and event registration | Each thread | Scheduler publication through reaping |
+| Switch-hold nesting count | Each thread | Balanced within one nonblocking kernel operation |
 | Syscall mapping lease | Calling thread, counted in its address space | Syscall entry through return or termination, including waits |
-| Remaining slice and pending reschedule request | Initial thread | Reset when selected; consumed by PIT ticks |
+| Remaining slice and pending reschedule request | Each thread | Reset when selected, consumed by PIT ticks |
 | Child-completion event and orphan-cleanup state | Process resource record | Publication through reaping |
-| Event pointer, deadline, active flag and wake reason | Initial thread | Registered atomically; detached before wakeup or exit |
+| Event pointer, deadline, active flag and wake reason | Each thread | Registered atomically, detached before wakeup or exit |
 
 Kernel workers use a process resource container with PID zero and may borrow
 the kernel address space or own a private one. Idle borrows kernel space and
 has no directory reference. The boot thread borrows the linker-provided stack.
 The emergency double-fault stack is reserved independently of both pools.
 
-The public task snapshot remains a combined view. Stack pages come from the
-thread; directory, table and user pages are read from its owned address space
-when the snapshot is taken, including dynamic allocations and releases. The split
-introduces no new syscall or executable ABI, and no user-thread creation API.
+The task snapshot counts each kernel stack and attributes directory, table and
+user pages to the initial thread once. Process listings report one row per PID.
+A process is running if any thread is running, runnable if any thread is ready,
+and waiting if all live threads are blocked.
 
 ## Where switching is allowed
 
 | Path | Rule |
 | --- | --- |
 | Explicit yield or event wait | Task context, IF enabled on entry, no switch holds or active synchronous I/O |
-| Exit or user fault | Copy trusted results, close handles with IRQs enabled, then mark exited and switch |
+| Exit or user fault | Release thread-local operations before switching away. Only process teardown closes the shared handle tables. |
 | Idle | Check runnable work with IF clear; schedule or use the existing STI/HLT sequence |
 | IRQ handler | Account a tick, signal relevant events or mark cancellation; never allocate, block, reap or switch |
 | Outer interrupt/syscall return to user mode | With IF clear, check cancellation and service an expired slice after protected work and temporary ownership end |
 | Nested interrupt or return to kernel mode | Resume the interrupted kernel continuation; leave any scheduling request pending |
-| Construction | Hold switching while preparing resources; publish a complete owner/thread pair with IF clear |
+| Construction | Prepare privately without switching and publish the complete thread with IF clear |
 | Common filesystem or block callback | Finish synchronously before any yield, wait, exit or user return |
 | Inactive-resource reaper | Release only exited, inactive owners; never switch or wait within the protected update |
 
@@ -100,8 +101,14 @@ is checked both before selection and after resuming, since it can arrive while
 the process is waiting for its next turn. The existing integer-only CPU policy
 remains in effect; x87, MMX and SSE instructions are still rejected.
 
-All runnable tasks participate in the same round-robin scan. Blocking, exiting
-or yielding gives up the current turn; the next selected task gets a fresh
+All runnable tasks participate in the same round-robin scan. A process with
+three continuously runnable threads gets roughly three of every four user
+slices when its only competitor has one runnable thread. Sleep, join and other
+supported waits block only the caller. A switch between siblings keeps the
+same page directory and selects the new thread's TSS.ESP0, identity and kernel
+stack together with interrupts disabled.
+
+Blocking, exiting or yielding gives up the current turn. The next task gets a fresh
 budget. If only the current task can run, it receives another slice without a
 stack switch. Idle is selected only when there is no other runnable work.
 Kernel workers must still yield, wait or exit explicitly. No switch is inserted
@@ -228,6 +235,12 @@ and waiting occurs after restoring IF without filesystem or block ownership.
 See [pipes and stream I/O](../sdk/pipes.md) for public transfer and lifetime rules.
 
 ## Validation
+
+Run `make test-lifecycle` for the [user thread probes](../../tests/thread-user.c).
+Two CPU-bound siblings update shared counters without yielding. Another joins
+alongside the initial thread. The fixture also checks guard faults, stale and
+reduced-rights handles, duplicate joins, borrowed stacks, table exhaustion,
+detached workers and rollback under kernel and user stack allocation failures.
 
 Run `make test` after changing these contracts. The task fixture in
 `tests/task-kernel.c` runs through the smoke suite at 64 MiB and covers:
