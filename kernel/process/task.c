@@ -46,6 +46,7 @@ struct process_state {
     struct object_handles objects;
     bool cancellation_requested;
     bool orphaned;
+    unsigned retired_stacks;
     struct task_event children_event;
     struct task_event console_event;
     char name[RUM_PROCESS_NAME_CAPACITY];
@@ -100,6 +101,7 @@ volatile uint32_t task_idle_stack_base, task_emergency_stack_base, task_current_
 extern const char __boot_stack_bottom[], __boot_stack_top[];
 static _Noreturn void start_task(void);
 static _Noreturn void idle_loop(void *argument);
+static void reap_retired_stacks(void);
 /* Trust comes from the kernel's execution container, not an ELF name, path,
    inherited handle or public request flag. All user processes have the same
    system-write ceiling, including the explicitly marked initial shell. */
@@ -583,6 +585,8 @@ bool task_current_is_process(void)
 void task_record_user_entry(const struct exception_frame *frame)
 {
     current->user_frame = *(const struct exception_user_frame *)frame;
+    /* A sibling may have switched its ESP off a retired stack. */
+    if (current->process->retired_stacks) reap_retired_stacks();
 }
 
 void task_pin_user_range(const struct paging_space *space, uint32_t address, size_t bytes)
@@ -687,7 +691,8 @@ bool task_working_directory(task_id id, char *buffer, size_t capacity)
 static struct task_information information(const struct task *task)
 {
     struct paging_space_statistics memory = {0};
-    if (task->process->owns_space && !paging_space_stats(task->process->space, &memory)) cpu_halt();
+    bool owns_space = !task->user_slot && task->process->owns_space;
+    if (owns_space && !paging_space_stats(task->process->space, &memory)) cpu_halt();
     return (struct task_information){ .id = task->id, .process_id = task->process->process_id,
         .parent = task->process->parent, .kind = task->process->kind, .state = task->state,
         .stack_slot = task->stack_slot, .stack_base = task->stack_base,
@@ -699,7 +704,7 @@ static struct task_information information(const struct task *task)
             .user_table_pages = memory.private_table_pages,
             .user_pages = memory.user_pages },
         .cancellation_requested = task->process->cancellation_requested,
-        .directory = paging_directory_address(task->process->space), .owns_space = task->process->owns_space,
+        .directory = paging_directory_address(task->process->space), .owns_space = owns_space,
         .owns_stack = task != &tasks[BOOT] };
 }
 
@@ -720,6 +725,18 @@ bool task_query(task_id id, struct task_information *result)
     return found;
 }
 
+static uint32_t process_run_state(const struct process_state *owner)
+{
+    if (current->process == owner && current->state == TASK_RUNNING) return RUM_PROCESS_RUNNING;
+    uint32_t state = RUM_PROCESS_ENDED;
+    for (unsigned i = 2; i < TASK_SLOTS; ++i) {
+        if (tasks[i].process != owner) continue;
+        if (tasks[i].state == TASK_RUNNABLE) return RUM_PROCESS_RUNNABLE;
+        if (tasks[i].state == TASK_BLOCKED) state = RUM_PROCESS_WAITING;
+    }
+    return state;
+}
+
 uint32_t task_process_list(struct rum_process_entry *entries, uint32_t capacity, uint32_t *total)
 {
     if (!total || capacity > RUM_PROCESS_LIST_LIMIT || (capacity && !entries)) return 0;
@@ -733,8 +750,7 @@ uint32_t task_process_list(struct rum_process_entry *entries, uint32_t capacity,
         if (count == capacity) continue;
         struct rum_process_entry *entry = &entries[count++];
         *entry = (struct rum_process_entry){ .process_id = task->process->process_id,
-            .state = task->state == TASK_RUNNABLE ? RUM_PROCESS_RUNNABLE : task->state == TASK_RUNNING ? RUM_PROCESS_RUNNING :
-                task->state == TASK_BLOCKED ? RUM_PROCESS_WAITING : RUM_PROCESS_ENDED,
+            .state = process_run_state(task->process),
             .flags = task->process->cancellation_requested ? RUM_PROCESS_CANCELLING : 0 };
         for (unsigned j = 0; j < TASK_SLOTS; ++j)
             if (tasks[j].state != TASK_UNUSED && tasks[j].id == task->process->parent)
@@ -753,7 +769,7 @@ void task_notify_shell_input(void)
     if (!ready) return;
     uint32_t saved = cpu_interrupt_save();
     for (unsigned i = 2; i < TASK_SLOTS; ++i)
-        if (tasks[i].state != TASK_UNUSED && console_is_shell(&tasks[i].process->console) &&
+        if (tasks[i].state != TASK_UNUSED && !tasks[i].user_slot && console_is_shell(&tasks[i].process->console) &&
             console_owns_input(&tasks[i].process->console)) task_event_signal(&tasks[i].process->console_event);
     cpu_interrupt_restore(saved);
 }
@@ -910,12 +926,22 @@ static void reap_worker(struct task *worker)
     }
     if (!paging_release_worker_stack(worker->process->space, worker->user_slot) ||
         !paging_kernel_stack_release(worker->stack_slot)) cpu_halt();
+    worker->process->retired_stacks &= ~(1u << worker->user_slot);
     if (worker->completion) {
         worker->completion->worker = NULL;
         while (task_queue_grant_locked(&worker->completion->waiters, false)) {}
     }
     *worker = (struct task){0};
     ++reaped;
+}
+
+/* IF clear. The last borrower may be the only runnable thread, so there
+   need not be another context switch to retry a deferred reclamation. */
+static void reap_retired_stacks(void)
+{
+    for (unsigned i = 2; i < TASK_SLOTS; ++i)
+        if (tasks[i].user_slot && tasks[i].process == current->process &&
+            tasks[i].state == TASK_EXITED) reap_worker(&tasks[i]);
 }
 
 static struct task *job_authority(void)
@@ -1120,7 +1146,9 @@ bool task_user_buffers_end(void)
     bool released = current->user_buffers_held && paging_user_buffers_release(current->process->space);
     if (released) {
         current->user_buffers_held = false;
+        unsigned borrowed = current->pinned_stacks;
         current->pinned_stacks = 0;
+        if (borrowed & current->process->retired_stacks) reap_retired_stacks();
     }
     cpu_interrupt_restore(saved);
     return released;
@@ -1194,6 +1222,7 @@ static _Noreturn void exit_worker(rum_result_t status)
     release_thread_operations();
     (void)cpu_interrupt_save();
     if (current->completion) current->completion->status = status;
+    current->process->retired_stacks |= 1u << current->user_slot;
     current->state = TASK_EXITED;
     ++exited;
     schedule();
@@ -1287,6 +1316,7 @@ static _Noreturn void terminate_current(enum task_termination termination,
             wake_task(&tasks[i], TASK_WAIT_CANCELLED);
     if (current->user_slot) exit_worker(status);
     current->retiring = true;
+    if (current->process->retired_stacks) reap_retired_stacks();
     release_thread_operations();
     while (has_workers(current->process)) {
         if (!task_yield()) cpu_halt();
@@ -1491,8 +1521,7 @@ static struct rum_process_object_information process_object_information(const st
 {
     struct rum_process_object_information info = { .version = RUM_PROCESS_OBJECT_VERSION, .size = sizeof info,
         .process_id = task->process->process_id,
-        .state = task->state == TASK_EXITED ? RUM_PROCESS_ENDED : task->state == TASK_BLOCKED ? RUM_PROCESS_WAITING :
-                 task->state == TASK_RUNNING ? RUM_PROCESS_RUNNING : RUM_PROCESS_RUNNABLE,
+        .state = process_run_state(task->process),
         .flags = task->process->cancellation_requested ? RUM_PROCESS_CANCELLING : 0 };
     if (task->process->reference) info.parent_id = task->process->reference->information.parent_id;
     else for (unsigned i = 0; i < TASK_SLOTS; ++i)
@@ -1604,7 +1633,7 @@ void task_on_user_return(const struct exception_frame *frame)
     if ((cpu_interrupt_save() & IF) || irq_in_handler() ||
         current->process->kind != TASK_PROCESS || switch_protected() ||
         (uintptr_t)frame != current->stack_top - sizeof(struct exception_user_frame)) cpu_halt();
-    current->user_frame = *(const struct exception_user_frame *)frame;
+    task_record_user_entry(frame);
     task_cancel_current_if_requested();
     if (current->reschedule) schedule();
     task_cancel_current_if_requested(); /* Cancellation may arrive while away. */
