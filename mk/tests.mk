@@ -134,7 +134,7 @@ test-executables: test-executable-host build/tests/elf-loader.elf build/tests/el
 test-build test-lifecycle: build/tests/large-loader.elf build/tests/large-loader.iso
 RUNTIME_C_SOURCES := sdk/lib/heap.c sdk/lib/string.c sdk/lib/stdio.c sdk/lib/format.c sdk/lib/runtime.c
 .PHONY: test-runtime-host
-build/tests/runtime-test: tests/runtime-test.c tests/runtime-renames.h $(RUNTIME_C_SOURCES) $(wildcard sdk/include/c/*.h) sdk/include/rum/user.h $(ABI_HEADERS)
+build/tests/runtime-test: tests/runtime-test.c tests/runtime-renames.h $(RUNTIME_C_SOURCES) $(wildcard sdk/include/c/*.h sdk/lib/*.h) sdk/include/rum/user.h sdk/include/rum/threads.h $(ABI_HEADERS)
 	@mkdir -p $(@D)
 	$(HOST_CC) -Isdk/include/c -Isdk/include -include tests/runtime-renames.h -std=gnu11 -O2 -fno-builtin -Wall -Wextra -Werror $(filter %.c,$^) -o $@
 test-runtime-host: build/tests/runtime-test build/tests/timer-test build/tests/abi-test

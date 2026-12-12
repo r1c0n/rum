@@ -18,7 +18,7 @@
 void kernel_main(uint32_t magic, uint32_t information);
 extern const char __kernel_start[], __kernel_end[];
 extern const unsigned char runtime_asset_start[], runtime_asset_end[];
-static struct { bool ready; uint32_t address, physical; } reports[2];
+static struct { bool ready; uint32_t address, physical, tls; } reports[2];
 static void check(bool ok, const char *name)
 {
     if (ok) return;
@@ -41,9 +41,11 @@ void interrupt_dispatch(struct exception_frame *frame)
           *(unsigned char *)(uintptr_t)physical == i + 1 && *(unsigned char *)(uintptr_t)last == i + 1,
           "heap ownership and canaries");
     reports[i].address = frame->ebx; reports[i].physical = physical; reports[i].ready = true;
+    check(paging_translate(space, RUM_ABI_STACK_BASE - 2 * RUM_ABI_PAGE_SIZE, &reports[i].tls),
+          "initial thread control block");
     if (reports[0].ready && reports[1].ready)
-        check(reports[0].address == reports[1].address && reports[0].physical != reports[1].physical,
-              "equal heap addresses map private frames");
+        check(reports[0].address == reports[1].address && reports[0].physical != reports[1].physical &&
+              reports[0].tls != reports[1].tls, "equal heap and TLS addresses map private frames");
     frame->eax = 0;
 }
 static uint32_t consume(void)

@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <rum/user.h>
 #include <rum/threads.h>
+#include "stream.h"
 
 int *rum_errno_location(void)
 {
@@ -13,5 +14,5 @@ int *rum_errno_location(void)
     return &rum_current_tcb()->error;
 #endif
 }
-_Noreturn void exit(int status) { (void)fflush(NULL); rum_exit(status); }
+_Noreturn void exit(int status) { rum_flush_on_exit(); rum_exit(status); }
 _Noreturn void abort(void) { rum_exit(EXIT_FAILURE); }

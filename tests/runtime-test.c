@@ -95,6 +95,7 @@ rum_result_t rum_seek(rum_handle_t fd, int64_t offset, uint32_t whence, uint64_t
 rum_result_t rum_remove(const char *path) { (void)path; return -RUM_EBUSY; }
 rum_result_t rum_rename(const char *a, const char *b, uint32_t flags) { (void)a; (void)b; assert(flags == RUM_RENAME_REPLACE); return -RUM_EACCES; }
 _Noreturn void rum_exit(int32_t status) { _exit(status); }
+rum_result_t rum_yield(void) { return 0; }
 
 static void heap_checks(void)
 {
