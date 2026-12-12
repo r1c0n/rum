@@ -69,7 +69,10 @@ static rum_result_t load_and_publish(struct fs_context *directory, const char *p
         process.name[i] = (unsigned char)name[i] >= 32 && (unsigned char)name[i] <= 126 ? name[i] : '?';
     *child = shell ? task_create_shell_process(&process) :
         foreground ? task_create_foreground_process(&process) : task_create_process(&process);
-    if (!*child) { (void)paging_space_destroy(process.space); return -RUM_ENOMEM; }
+    if (!*child) {
+        if (!paging_space_destroy(process.space)) cpu_halt();
+        return task_current_cancelled() ? -RUM_EINTR : -RUM_ENOMEM;
+    }
     return 0;
 }
 

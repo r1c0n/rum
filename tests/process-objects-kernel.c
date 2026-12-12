@@ -18,7 +18,7 @@ bool process_objects_stack_allocate(uint32_t slot)
     bool allocated = paging_kernel_stack_allocate(slot);
     if (allocated && cancel_after_stack) {
         cancel_after_stack = false;
-        current->process->cancellation_requested = true;
+        current->process->termination = TASK_TERMINATION_CANCELLED;
     }
     return allocated;
 }
@@ -51,7 +51,7 @@ void syscall_dispatch(struct exception_frame *frame)
             struct object_statistics before = object_stats();
             cancel_after_stack = true;
             check(!task_create_process(&process) && !cancel_after_stack && task_current_cancelled(), "cancel immediately before publication");
-            current->process->cancellation_requested = false;
+            current->process->termination = TASK_TERMINATION_NONE;
             struct object_statistics after = object_stats();
             check(!memcmp(&before, &after, sizeof before) && process_handles_count(&streams) == 1 && object_handles_count(&objects) == 1,
                   "cancelled publication preserves producer ownership of both tables");
