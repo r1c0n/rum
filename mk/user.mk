@@ -12,6 +12,7 @@ USER_CFLAGS := -std=gnu11 -ffreestanding -O2 -g -Wall -Wextra -Werror \
                -fno-pie -fno-pic -fno-builtin -fno-asynchronous-unwind-tables \
                -msoft-float -mno-mmx -mno-sse -mno-sse2
 USER_RUNTIME := build/sdk/lib/start.o build/sdk/lib/syscall-entry.o build/sdk/lib/syscall.o build/sdk/lib/tools.o \
+                build/sdk/lib/threads.o build/sdk/lib/worker.o \
                 build/sdk/lib/heap.o build/sdk/lib/string.o build/sdk/lib/stdio.o build/sdk/lib/format.o build/sdk/lib/runtime.o
 build/sdk/lib/librum.a: $(filter-out build/sdk/lib/start.o,$(USER_RUNTIME))
 	rm -f -- $@.tmp
@@ -97,7 +98,7 @@ build/sdk/lib/%.o: sdk/lib/%.c $(USER_INCLUDE_STAMP) $(USER_RULES)
 	@mkdir -p $(@D)
 	$(CC) $(USER_CPPFLAGS) $(USER_CFLAGS) -MMD -MP -c $< -o $@
 
-build/sdk/lib/start.o: sdk/lib/start.s $(USER_INCLUDE_STAMP) $(USER_RULES)
+build/sdk/lib/start.o build/sdk/lib/worker.o: build/sdk/lib/%.o: sdk/lib/%.s $(USER_INCLUDE_STAMP) $(USER_RULES)
 	@mkdir -p $(@D)
 	$(CC) $(USER_CPPFLAGS) -x assembler-with-cpp -MMD -MP -c $< -o $@
 

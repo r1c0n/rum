@@ -15,6 +15,7 @@
 #include <rum/pipe.h>
 #include <rum/process.h>
 #include <rum/serial.h>
+#include <rum/sync.h>
 #include <rum/terminal_session.h>
 #include <rum/syscall.h>
 #include <rum/task.h>
@@ -885,6 +886,17 @@ void syscall_dispatch(struct exception_frame *frame)
     bool retained = needs_buffers && task_user_buffers_begin();
     if (needs_buffers && !retained) result = -RUM_EBUSY;
     else switch (frame->eax) {
+    case RUM_SYS_SYNC: {
+        struct rum_sync_request request;
+        if (frame->ecx || frame->edx) result = -RUM_EINVAL;
+        else if (!accessible(space, frame->ebx, sizeof request, true) ||
+                 !paging_copy_from_user(space, &request, frame->ebx, sizeof request)) result = -RUM_EFAULT;
+        else {
+            result = sync_request(task_current_objects(), &request);
+            if (result >= 0 && !paging_copy_to_user(space, frame->ebx, &request, sizeof request)) cpu_halt();
+        }
+        break;
+    }
     case RUM_SYS_THREAD: {
         struct rum_thread_request request;
         if (frame->ecx || frame->edx) result = -RUM_EINVAL;

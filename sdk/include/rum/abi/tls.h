@@ -11,10 +11,10 @@
 struct rum_tcb {
     rum_address_t self;
     uint32_t version;
-    int32_t error;
+    int error;
     uint32_t reserved;
 };
-_Static_assert(sizeof(struct rum_tcb) == 16 && offsetof(struct rum_tcb, error) == 8,
+_Static_assert(sizeof(int) == 4 && sizeof(struct rum_tcb) == 16 && offsetof(struct rum_tcb, error) == 8,
                "i386 thread control block v1");
 #endif
 #endif

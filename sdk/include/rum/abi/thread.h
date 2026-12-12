@@ -3,9 +3,10 @@
 
 #include <rum/abi/object.h>
 
-/* Thread control packets for RUM_SYS_THREAD. Synchronization packets are
-   reserved. See docs/kernel/threading.md for rights and lifetime rules. */
+/* RUM_SYS_THREAD and RUM_SYS_SYNC. See docs/kernel/threading.md. */
 #define RUM_THREAD_ABI_VERSION 1u
+#define RUM_SYNC_ABI_VERSION 1u
+#define RUM_THREAD_RESOURCES_VERSION 1u
 #define RUM_OBJECT_THREAD      8u
 #define RUM_OBJECT_EVENT       9u
 #define RUM_OBJECT_MUTEX      10u

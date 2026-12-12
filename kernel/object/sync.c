@@ -144,7 +144,7 @@ static rum_result_t wait_locked(struct sync_object *object, bool timed, uint32_t
 
 rum_result_t sync_request(struct object_handles *table, struct rum_sync_request *r)
 {
-    if (!table || !r || r->version != RUM_THREAD_ABI_VERSION || r->size != sizeof *r ||
+    if (!table || !r || r->version != RUM_SYNC_ABI_VERSION || r->size != sizeof *r ||
         r->result_handle || r->reserved[0] || r->reserved[1]) return -RUM_EINVAL;
     const struct object_type *type = sync_type(r->type);
     if (!type) return -RUM_EINVAL;
