@@ -60,6 +60,7 @@ stack = next(i for i, p in enumerate(headers) if p[0] == 0x6474E551)
 first = phoff + loads[0] * 32
 second = phoff + loads[1] * 32
 stack_offset = phoff + stack * 32
+assert headers[stack][6] == 0x00100006, "new SDK requires the v1 TCB"
 cases = 0
 with tempfile.TemporaryDirectory(prefix="rum-user-elf-") as temporary:
     bad = Path(temporary) / "case.elf"
@@ -84,8 +85,12 @@ with tempfile.TemporaryDirectory(prefix="rum-user-elf-") as temporary:
         (first + 4, "<I", headers[loads[0]][1] + 1),
         (second + 8, "<I", headers[loads[0]][2]),
         (stack_offset, "<I", 0), (stack_offset + 24, "<I", 7),
+        (stack_offset + 24, "<I", 0x00200006),
     ):
         mutation(offset, fmt, value)
+    # A legacy stack is valid on its own, but stripping must retain the TCB flag.
+    mutation(stack_offset + 24, "<I", 6, compare=True)
+    check(bad, True)
     for length in (0, 51, phoff + 32 * phnum - 1):
         bad.write_bytes(original[:length])
         check(bad, False)

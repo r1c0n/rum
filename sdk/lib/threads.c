@@ -1,6 +1,7 @@
 #include <rum/threads.h>
 #include <rum/user.h>
 #include <stdlib.h>
+#include <errno.h>
 
 struct startup { rum_thread_fn entry; void *argument; };
 extern void rum_worker_entry(void);
@@ -16,7 +17,9 @@ static rum_result_t thread_call(struct rum_thread_request *r)
 rum_result_t rum_thread_create(rum_thread_fn entry, void *argument, rum_object_handle_t *handle)
 {
     if (!entry || !handle) return -RUM_EINVAL;
+    int saved = errno;
     struct startup *record = malloc(sizeof *record);
+    errno = saved;
     if (!record) return -RUM_ENOMEM;
     *record = (struct startup){ entry, argument };
     struct rum_thread_request r = { .operation = RUM_THREAD_CREATE,

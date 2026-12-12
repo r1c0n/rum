@@ -13,6 +13,7 @@
 struct image {
     FILE *file;
     size_t bytes;
+    bool tcb;
     struct rum_elf_header header;
     struct rum_elf_program programs[RUM_ELF_PROGRAM_LIMIT];
 };
@@ -43,13 +44,15 @@ static bool read_image(const char *path, struct image *image, bool asset)
         fread(image->programs, sizeof image->programs[0], header->phnum, file) != header->phnum)
         return failure(path, "cannot read program headers");
     struct rum_elf_plan plan;
-    return rum_elf_make_plan(header, image->programs, image->bytes, limit, &plan) ||
-           failure(path, "unsupported segment, alignment, entry, stack, overlap or memory budget");
+    if (!rum_elf_make_plan(header, image->programs, image->bytes, limit, &plan))
+        return failure(path, "unsupported segment, alignment, entry, stack, overlap or memory budget");
+    image->tcb = plan.tcb;
+    return true;
 }
 
 static bool same_load_image(const struct image *asset, const struct image *debug)
 {
-    if (asset->header.entry != debug->header.entry) return false;
+    if (asset->header.entry != debug->header.entry || asset->tcb != debug->tcb) return false;
     unsigned i = 0, j = 0;
     for (;;) {
         /* objcopy may drop empty LOAD/NULL entries without changing any page. */

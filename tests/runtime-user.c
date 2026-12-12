@@ -177,7 +177,13 @@ int main(int argc, char **argv)
     if (mode == 'i') { basic(); files(); clocks(); worker_checks(); return 0; }
     if (mode == 't') { contention(); return 0; }
     if (mode == 'e') { exhaust(); return 0; }
-    if (mode == 'o') { check(!malloc(1) && errno == ENOMEM && !regions(), 61); return 0; }
+    if (mode == 'o') {
+        rum_object_handle_t worker = 0;
+        errno = EIO;
+        check(rum_thread_create(abandon, NULL, &worker) == -RUM_ENOMEM && !worker && errno == EIO, 94);
+        check(!malloc(1) && errno == ENOMEM && !regions(), 61);
+        return 0;
+    }
     unsigned char *data = malloc(1024 * 1024); check(data != NULL, 62);
     memset(data, (int)(index + 1), 1024 * 1024);
     FILE *leak = NULL;
