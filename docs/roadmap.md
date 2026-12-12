@@ -143,22 +143,22 @@ threaded example outside the repository using only the exported SDK.
 
 ### 6. Thread groups, faults and process teardown
 
-- [ ] Preserve `rum_exit` and return-from-`main` as process-wide termination;
+- [x] Preserve `rum_exit` and return-from-`main` as process-wide termination;
   provide a distinct worker-thread exit path. Normal thread exit must not
   close shared handles or destroy the process address space.
-- [ ] Make user faults terminate the entire process for this release, avoiding
+- [x] Make user faults terminate the entire process for this release, avoiding
   continued execution with possibly corrupted shared state. Capture a bounded
   fault result and preserve shell/recovery behavior.
-- [ ] On process cancellation, prevent new thread/child publication, wake
+- [x] On process cancellation, prevent new thread/child publication, wake
   cancellable waits and drain threads through safe boundaries. Never reclaim
   an active stack or abandon a kernel operation's owned buffer.
-- [ ] Detach waits and thread-owned leases exactly once. Resolve mutex-owner
+- [x] Detach waits and thread-owned leases exactly once. Resolve mutex-owner
   exit according to step 2; retain legitimate result observations without
   retaining inactive execution stacks unnecessarily.
-- [ ] Publish process completion only after siblings can no longer execute
+- [x] Publish process completion only after siblings can no longer execute
   and required cleanup is complete. Close shared tables and release VM once;
   retained process/thread handles keep only their documented state.
-- [ ] Integrate joins, child collection, orphan adoption, jobs, recovery and
+- [x] Integrate joins, child collection, orphan adoption, jobs, recovery and
   shutdown with the new lifetimes. Keep bounded synchronous I/O's possible
   cancellation delay explicit.
 

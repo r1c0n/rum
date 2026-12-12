@@ -172,9 +172,9 @@ or outer user return. Follow these nesting rules when adding synchronization.
 | Task, IF enabled, no protected scope | Allocate, acquire sleepable locks, validate/copy user packets, run final destruction, or wait after releasing producer dependencies. |
 | Outer return to user mode | Select a runnable thread or deliver pending process cancellation using the trusted return frame. Kernel continuations finish at safe boundaries. |
 
-These rules also apply to teardown. The existing inactive-space reaper has a
-narrow nonblocking pin-release path. Split off any final release that could
-acquire a sleepable lock before adding siblings.
+These rules also apply to teardown. The inactive-space reaper releases the
+directory pin through a nonblocking path. Final releases that can sleep must
+finish in task context before the process publishes completion.
 
 ## Thread creation, completion and process exit
 
@@ -208,14 +208,36 @@ intact. Closing the last handle without joining lets the worker finish and
 discards its result when no operation references remain. Closed tokens return
 `EBADF`, insufficient rights or requested inheritance return `EACCES`.
 
-Returning from main, calling `rum_exit` on any thread, a user fault or accepted
-process cancellation initiates process-wide shutdown. The first such decision
-wins. Under the scheduler guard, reject new members, mark siblings and wake
-their waits. Let outstanding syscalls finish or cancel at safe boundaries.
-After the last thread is inactive and its leases have drained, one finalizer
-closes both tables, drops CWD/session ownership, and destroys the inactive
-space. Publish process completion once, then wake process/parent waiters.
-There is no per-thread terminate grant.
+### Process-wide termination
+
+Returning from `main`, calling `rum_exit` on any thread, a user fault or
+process cancellation stops the whole group. The first decision under the
+scheduler guard fixes the result. A later Ctrl+C cannot replace an exit
+status or fault. Only the exception vector crosses the public ABI.
+
+1. The kernel closes admission and wakes cancellable waits. Each wake unlinks
+   the queue entry and disarms its timer. Thread and child creation recheck
+   admission before publication and roll back private allocations on failure.
+2. Each thread finishes its kernel work on its own stack. An IRQ can request
+   cancellation during a synchronous disk write. The write can still commit
+   before the thread reaches a safe boundary. Each thread abandons its
+   mutexes and releases its terminal, I/O and mapping leases before retiring.
+3. The initial thread blocks if worker slots remain. A slot stays occupied
+   until the worker switches away and its stack and TLS have no borrowers.
+   The last worker's reaper wakes the initial thread. Repeated cancellation
+   cannot interrupt this wait.
+4. The initial thread closes both handle tables, transfers abandoned
+   descendants to boot, updates the job and console, and publishes one
+   completion to process handles and the parent. Workers never publish a
+   separate child or job result.
+5. Collection releases the inactive address space, working-directory pin
+   and initial kernel stack. A retained process handle can still observe
+   the result after collection. Boot automatically collects adopted groups
+   and waits for them before restarting the shell or entering recovery.
+   Shutdown and reboot use the power path's five-second drain before flush.
+
+Run `make test-lifecycle test-console-sessions` for mixed waits, faults,
+interrupted creation, retained results, Ctrl+C during I/O and shell recovery.
 
 ## Using synchronization inside the kernel
 

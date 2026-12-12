@@ -16,7 +16,7 @@ I/O can therefore delay scheduling.
 
 The scheduler's private records separate process resources from thread execution.
 `process_state` owns the PID, parent relationship, address space, working
-directory, handles, termination result, cancellation request, and shell-session
+directory, handles, worker slots, termination result and shell-session
 state. Each schedulable `task` owns its kernel stack,
 saved context, user frame, run state, wait registration, and switch holds.
 
@@ -217,12 +217,13 @@ bulk cleanup of the caller's completions and adopted orphans; it cannot discard
 another parent's results. Task IDs and process IDs are not recycled. Launch
 preflight reports `-RUM_EOVERFLOW` when either identity namespace is exhausted.
 
-Parent exit adopts, cancels and eventually reaps every remaining descendant,
-including abandoned exit records. The bounded descendant set is discovered
-before parent links change, and each member is queued once. Boot owns cleanup,
-and adopted process results are not exposed to public waits. No active stack
-or directory is destroyed by adoption; live children finish cancellation on
-their own contexts. See [process syscalls](../sdk/process-syscalls.md#parent-exit-limits-and-identity-lifetime).
+On parent exit, boot adopts each remaining descendant, including abandoned
+exit records. The kernel discovers the tree before changing parent links and
+queues each process once. Live descendants finish cancellation on their own
+stacks. Public waits cannot collect adopted results. Before shell restart or
+recovery, boot calls `task_drain_orphans()`. It waits on its child event and
+reaps adopted groups while preserving the results of its own direct children.
+See [process-wide termination](threading.md#process-wide-termination).
 
 Foreground cancellation is a request, not an asynchronous stack teardown.
 `task_cancel_foreground` is IRQ-safe and wakes a process blocked in a syscall.
