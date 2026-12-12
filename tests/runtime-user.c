@@ -126,12 +126,56 @@ static void worker_checks(void)
     check(!rum_object_close(mutex), 81);
 }
 
+static FILE *shared;
+static rum_object_handle_t gate;
+static rum_result_t contend(void *argument)
+{
+    unsigned id = (uintptr_t)argument;
+    check(!rum_sync_wait(gate, RUM_OBJECT_EVENT, RUM_WAIT_FOREVER), 83);
+    char *text = malloc(70000);
+    check(text != NULL, 84);
+    memset(text, (int)('A' + id), 300);
+    text[300] = 0;
+    FILE *input = fopen("/LEAK.TXT", "r");
+    char word[8];
+    check(input && fgets(word, sizeof word, input) && !strcmp(word, "runtime"), 85);
+    check(fprintf(shared, "%s\n", text) == 301 && !fclose(input), 86);
+    free(text);
+    return (int)id;
+}
+
+static void contention(void)
+{
+    rum_object_handle_t workers[3];
+    shared = fopen("/SHARED.TXT", "r+b");
+    check(shared && !rum_sync_create(RUM_OBJECT_EVENT, RUM_EVENT_MANUAL, 0, 0, &gate), 87);
+    for (unsigned i = 0; i < 3; ++i)
+        check(!rum_thread_create(contend, (void *)(uintptr_t)i, &workers[i]), 88);
+    check(!rum_sync_signal(gate, RUM_OBJECT_EVENT, 0), 89);
+    for (unsigned i = 0; i < 3; ++i) {
+        rum_result_t status;
+        check(!rum_thread_join(workers[i], RUM_WAIT_FOREVER, &status) && status == (int)i &&
+              !rum_object_close(workers[i]), 90);
+    }
+    rewind(shared);
+    unsigned seen = 0;
+    for (unsigned i = 0; i < 3; ++i) {
+        char line[301];
+        check(fread(line, 1, sizeof line, shared) == sizeof line && line[300] == '\n' &&
+              line[0] >= 'A' && line[0] <= 'C', 91);
+        for (unsigned j = 1; j < 300; ++j) check(line[j] == line[0], 92);
+        seen |= 1u << (line[0] - 'A');
+    }
+    check(seen == 7 && !fclose(shared) && !rum_object_close(gate), 93);
+}
+
 int main(int argc, char **argv)
 {
     check(argc == 3, 60);
     char mode = argv[1][0]; unsigned index = (unsigned)(argv[2][0] - '0');
     check(!errno && rum_current_tcb()->version == RUM_TCB_VERSION, 70);
     if (mode == 'i') { basic(); files(); clocks(); worker_checks(); return 0; }
+    if (mode == 't') { contention(); return 0; }
     if (mode == 'e') { exhaust(); return 0; }
     if (mode == 'o') { check(!malloc(1) && errno == ENOMEM && !regions(), 61); return 0; }
     unsigned char *data = malloc(1024 * 1024); check(data != NULL, 62);

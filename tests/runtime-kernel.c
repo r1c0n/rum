@@ -19,6 +19,8 @@ void kernel_main(uint32_t magic, uint32_t information);
 extern const char __kernel_start[], __kernel_end[];
 extern const unsigned char runtime_asset_start[], runtime_asset_end[];
 static struct { bool ready; uint32_t address, physical, tls; } reports[2];
+static bool force_switch;
+static unsigned contention_yields;
 static void check(bool ok, const char *name)
 {
     if (ok) return;
@@ -29,7 +31,18 @@ void interrupt_dispatch(struct exception_frame *frame)
     if (frame->vector >= PIC_VECTOR_BASE && frame->vector < PIC_VECTOR_BASE + 16) { irq_dispatch(frame); return; }
     if (frame->vector != RUM_SYSCALL_VECTOR) exception_dispatch(frame);
     if (frame->eax == PEERS) { frame->eax = reports[0].ready + reports[1].ready; return; }
-    if (frame->eax != REPORT) { syscall_dispatch(frame); return; }
+    if (frame->eax != REPORT) {
+        unsigned call = frame->eax;
+        syscall_dispatch(frame);
+        /* Let siblings run after the kernel drops its leases, but before
+           the runtime can publish an arena, FILE slot or formatted record. */
+        if (force_switch) {
+            if (call == RUM_SYS_YIELD) ++contention_yields;
+            if (call == RUM_SYS_VM_ALLOCATE || call == RUM_SYS_OPEN || call == RUM_SYS_WRITE)
+                check(task_yield(), "switch during a userspace runtime operation");
+        }
+        return;
+    }
     struct paging_space *space = task_current_process_space();
     struct paging_space_statistics memory;
     check(paging_space_stats(space, &memory), "query live runtime regions");
@@ -69,6 +82,8 @@ static void exercise(char mode)
     struct process_handle_statistics handles = process_handles_stats();
     uint32_t pages = pmm_stats().free_pages;
     memset(reports, 0, sizeof reports);
+    force_switch = mode == 't';
+    contention_yields = 0;
     task_id children[2] = {0}; unsigned count = mode == 'n' ? 2 : 1;
     for (unsigned i = 0; i < count; ++i) {
         struct rum_arguments arguments = { .argc = 3, .string_bytes = 10,
@@ -96,6 +111,7 @@ static void exercise(char mode)
         check((i || task_foreground_end(children[i])) && task_reap_process(children[i]), "reap runtime owner");
     }
     if (held) release(held);
+    if (force_switch) check(contention_yields, "runtime observed lock contention");
     struct paging_statistics after = paging_stats();
     struct process_handle_statistics closed = process_handles_stats();
     check(after.spaces == before.spaces && after.user_pages == before.user_pages &&
@@ -114,9 +130,11 @@ void kernel_main(uint32_t magic, uint32_t information)
           pmm_initialize((const void *)(uintptr_t)information, (uintptr_t)__kernel_start, (uintptr_t)__kernel_end) &&
           paging_initialize() && heap_initialize() && test_files_initialize() && test_files_mount() && task_initialize() &&
           test_file_put("LEAK.TXT", "runtime", 7), "runtime fixture startup");
+    static const unsigned char output[903];
+    check(test_file_put("SHARED.TXT", output, sizeof output), "shared stream backing storage");
     cpu_interrupt_enable(); pic_unmask(0);
     for (unsigned i = 0; i < 3; ++i) {
-        exercise('i'); exercise('n'); exercise('e'); exercise('o'); exercise('l'); exercise('f'); exercise('s');
+        exercise('i'); exercise('t'); exercise('n'); exercise('e'); exercise('o'); exercise('l'); exercise('f'); exercise('s');
     }
     serial_writestring("rum_runtime_ok\n"); cpu_halt();
 }
