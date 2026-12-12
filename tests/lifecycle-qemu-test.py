@@ -14,7 +14,7 @@ def main():
     parser.add_argument("--qemu", default="qemu-system-i386")
     focus = parser.add_mutually_exclusive_group()
     focus.add_argument("--authority-only", action="store_true", help="Run system-write, inherited authority and role checks")
-    focus.add_argument("--process-only", action="store_true", help="Run legacy parent/session lifecycle and ID-limit checks")
+    focus.add_argument("--process-only", action="store_true", help="Run process, thread-group and ID-limit checks")
     focus.add_argument("--process-objects-only", action="store_true", help="Run only process object rights/lifetime checks")
     focus.add_argument("--objects-only", action="store_true", help="Run only common object ownership checks")
     focus.add_argument("--object-handles-only", action="store_true", help="Run only typed-handle ABI checks")
@@ -71,6 +71,7 @@ def main():
                     if serial.exists():
                         (artifacts / f"{label}.serial.log").write_bytes(serial.read_bytes())
             coverage = {
+                "lifecycle": "child ownership, thread-group teardown, retained results and construction rollback",
                 "system-authority": "identity/path protection, inherited write denial, explicit shell roles, raw I/O faults and cleanup",
                 "process-objects": "retained status, reduced rights/inheritance, ID reuse, pending waits/I/O, cancellation and cleanup",
                 "object-handles": "typed rights, stale generations, cross-page packets, inheritance, fault/cancel and construction rollback",

@@ -1,4 +1,5 @@
 #include <rum/user.h>
+#include <rum/threads.h>
 
 #define PAGE 0x80800000u
 int main(int argc, char **argv);
@@ -234,19 +235,89 @@ static void exercise(unsigned unrelated)
         if (action == 2) check(!rum_remove("/cancel.RDY"), 68);
     }
 }
+static struct rum_pipe_request channel;
+static rum_object_handle_t mutex;
+
+static rum_result_t blocked_read(void *unused)
+{
+    (void)unused;
+    char byte;
+    (void)rum_read(channel.read_handle, &byte, 1);
+    rum_exit(181);
+}
+static rum_result_t contender(void *unused)
+{
+    (void)unused;
+    (void)rum_sync_wait(mutex, RUM_OBJECT_MUTEX, RUM_WAIT_FOREVER);
+    rum_exit(182);
+}
+static rum_result_t trigger(void *mode)
+{
+    if (equal(mode, "group-cancel")) {
+        (void)rum_sleep(60000);
+        rum_exit(183);
+    }
+    /* BOOT releases this worker only after the other three waits are linked. */
+    while (!*(volatile unsigned *)PAGE) {}
+    if (equal(mode, "group-fault")) __asm__ volatile ("ud2");
+    rum_exit(-37);
+}
+static void group_waits(char *mode)
+{
+    channel = (struct rum_pipe_request){ .version = RUM_PIPE_ABI_VERSION, .size = sizeof channel };
+    rum_object_handle_t reader, waiter, last;
+    check(!rum_pipe(&channel) && rum_open("/data.bin", RUM_OPEN_READ, 0) >= 0 &&
+          !rum_sync_create(RUM_OBJECT_MUTEX, 0, 0, 0, &mutex) &&
+          !rum_sync_wait(mutex, RUM_OBJECT_MUTEX, RUM_WAIT_FOREVER), 180);
+    check(!rum_thread_create(blocked_read, NULL, &reader) &&
+          !rum_thread_create(contender, NULL, &waiter) &&
+          !rum_thread_create(trigger, mode, &last), 184);
+    rum_result_t status;
+    (void)rum_thread_join(reader, RUM_WAIT_FOREVER, &status);
+    rum_exit(185);
+}
+
+static rum_result_t spawn_child(void *unused)
+{
+    (void)unused;
+    return spawn("return", 0, 0);
+}
+
 int main(int argc, char **argv)
 {
     check(argc >= 4, 1);
     unsigned first = number(argv[2]), second = number(argv[3]);
+    if (equal(argv[1], "group-cancel") || equal(argv[1], "group-fault") ||
+        equal(argv[1], "group-exit")) group_waits(argv[1]);
+    if (equal(argv[1], "cancel-create")) {
+        rum_object_handle_t worker;
+        (void)rum_thread_create(spawn_child, NULL, &worker);
+        return 186;
+    }
+    if (equal(argv[1], "cancel-spawn")) { (void)spawn_child(NULL); return 187; }
     if (equal(argv[1], "threads")) {
         thread_checks();
+        rum_object_handle_t worker;
+        rum_result_t child;
+        check(!rum_thread_create(spawn_child, NULL, &worker) &&
+              !rum_thread_join(worker, RUM_WAIT_FOREVER, &child) && child > 0 &&
+              !rum_object_close(worker), 188);
+        collect((rum_pid_t)child, RUM_PROCESS_EXITED, 0);
         for (unsigned mode = 1; mode <= 3; ++mode) {
             rum_result_t pid = spawn("thread-group", mode, 0);
             struct rum_process_result out = result();
-            check(pid > 0 && rum_wait((rum_pid_t)pid, 0, &out) == 1 &&
+            rum_object_handle_t ref;
+            check(pid > 0 && !rum_process_open((rum_pid_t)pid, RUM_RIGHT_QUERY | RUM_RIGHT_WAIT, 0, &ref) &&
+                  rum_wait((rum_pid_t)pid, 0, &out) == 1 &&
                   out.process_id == (rum_pid_t)pid && out.status == (mode == 1 ? 73 : 0) &&
                   out.termination == (mode == 2 ? RUM_PROCESS_FAULTED : RUM_PROCESS_EXITED) &&
                   out.fault_vector == (mode == 2 ? 14u : 0u), 176);
+            struct rum_process_object_information info = {
+                .version = RUM_PROCESS_OBJECT_VERSION, .size = sizeof info
+            };
+            check(rum_process_wait(ref, 0, &info) == 1 && info.state == RUM_PROCESS_ENDED &&
+                  info.termination == out.termination && info.status == out.status &&
+                  info.fault_vector == out.fault_vector && !rum_object_close(ref), 189);
         }
         return 0;
     }

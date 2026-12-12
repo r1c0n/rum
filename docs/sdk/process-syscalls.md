@@ -80,12 +80,16 @@ inside `RUN`, while the child receives standard input. A child may call `RUN`
 again; only the deepest foreground child receives input and Ctrl+C. The shared
 16-slot worker/process limit bounds nesting.
 
-Exit, user fault and cancellation close the child's handles and restore the
-previous live foreground owner before publishing completion. The parent collects
-the remaining directory reference and private pages, and returns with its own
-offsets and working directory intact. Input
-still queued when a child exits becomes available to its parent; keyboard
-input is not buffered separately per process.
+Returning from `main` or calling `rum_exit(status)` from any thread ends the
+process. A user fault in any thread also ends the process. To finish just one
+worker, return from its SDK entry function or call `rum_thread_exit(status)`.
+The other threads keep their shared handles and mappings. A child spawned by
+the worker still belongs to the process and a sibling can collect it.
+
+The child releases its workers, closes its handles and restores the previous
+live foreground owner before publishing completion. The parent collects the
+remaining directory reference and private pages. Queued keyboard input then
+remains available to the parent.
 
 Ctrl+C targets the active child. A blocked input syscall wakes and observes the
 request; a CPU-bound program observes it at an interrupt return to user mode.
@@ -170,9 +174,11 @@ wake it. PIT ticks do not wake these waiters.
 
 `rum_terminate(pid, flags)` (20) requests cancellation. With flags zero, only a
 direct child is permitted. It cannot target the caller, its parent, a sibling,
-an unrelated process, or the supervised shell. The kernel marks the target and
-wakes it if blocked; the target closes its handles and exits on its own stack
-at a safe boundary. Synchronous kernel I/O can finish before cancellation.
+an unrelated process, or the supervised shell. The kernel prevents the target
+from publishing new threads or children and wakes its blocked threads. Each
+thread finishes any outstanding kernel operation before retiring. A successful
+request can return while synchronous I/O is still in progress. Use `rum_wait`
+to collect the final result.
 
 The 24-byte `rum_terminate_request` contains `version`, `size`, `process_id`,
 `flags` and `reserved[2]`. Use lifecycle version 1, the exact size, zero reserved

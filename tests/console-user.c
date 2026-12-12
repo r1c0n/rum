@@ -1,4 +1,5 @@
 #include <rum/user.h>
+#include <rum/threads.h>
 
 #define TEST_ALONE 0xffffffe0u
 #define TEST_CONSTRUCT 0xffffffe1u
@@ -89,6 +90,30 @@ static int supervised(void)
     if (turn == '2') __asm__ volatile("ud2");
     return turn == '1' ? 77 : 0;
 }
+static rum_result_t orphan_worker(void *turn)
+{
+    say("rum_console_orphan_ready\n");
+    check(rum_replace("/session.RDY", turn, 1) == 0, 2);
+    check(rum_sleep(RUM_SLEEP_MAX_MS) == 0, 3);
+    return 4;
+}
+static rum_result_t disk_reader(void *unused)
+{
+    (void)unused;
+    char data[8];
+    rum_result_t fd = rum_open("/DOCS/README.TXT", RUM_OPEN_READ, 0);
+    check(fd == 3 && rum_syscall3(TEST_IO, 0, 0, 0) == 0, 12);
+    (void)rum_read(fd, data, sizeof data);
+    return 13;
+}
+static int await_cancellation(rum_thread_fn entry, void *argument)
+{
+    rum_object_handle_t worker;
+    rum_result_t status;
+    check(!rum_thread_create(entry, argument, &worker), 21);
+    (void)rum_thread_join(worker, RUM_WAIT_FOREVER, &status);
+    rum_exit(22);
+}
 int main(int argc, char **argv)
 {
     program = argv[0];
@@ -97,11 +122,7 @@ int main(int argc, char **argv)
     if (equal(mode, "orphan")) {
         denied();
         check(rum_open("/readme.txt", RUM_OPEN_READ, 0) == 3, 2);
-        /* Publish readiness after the marker: otherwise the parent can exit
-           and cancel this child before its diagnostic write gets scheduled. */
-        say("rum_console_orphan_ready\n");
-        check(rum_replace("/session.RDY", argv[2], 1) == 0, 2);
-        check(rum_sleep(RUM_SLEEP_MAX_MS) == 0, 3); return 4;
+        return await_cancellation(orphan_worker, argv[2]);
     }
     if (equal(mode, "probe")) {
         for (unsigned i = 0; i < 32; ++i) { denied(); check(rum_sleep(1) == 0, 5); } return 0;
@@ -130,11 +151,7 @@ int main(int argc, char **argv)
         check(rum_chdir("/DOCS") == 0 && rum_syscall3(TEST_CONSTRUCT, 0, 0, 0) == 0, 10);
         run("exit", RUM_PROCESS_EXITED, 0); return 11; /* Cancellation must prevent publication. */
     }
-    if (equal(mode, "disk-read")) {
-        char data[8]; rum_result_t fd = rum_open("/DOCS/README.TXT", RUM_OPEN_READ, 0);
-        check(fd == 3 && rum_syscall3(TEST_IO, 0, 0, 0) == 0, 12);
-        (void)rum_read(fd, data, sizeof data); return 13; /* Cancel before returning to user mode. */
-    }
+    if (equal(mode, "disk-read")) return await_cancellation(disk_reader, NULL);
     if (equal(mode, "exit")) return 0;
     check(equal(mode, "main"), 14); alone();
     rum_pid_t background = spawn("probe", "");
