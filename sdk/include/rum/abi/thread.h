@@ -3,8 +3,8 @@
 
 #include <rum/abi/object.h>
 
-/* 0.9 wire design. No thread or synchronization syscall is dispatched yet.
-   See docs/kernel/threading.md for validation, rights and lifetime rules. */
+/* Thread control packets for RUM_SYS_THREAD. Synchronization packets are
+   reserved. See docs/kernel/threading.md for rights and lifetime rules. */
 #define RUM_THREAD_ABI_VERSION 1u
 #define RUM_OBJECT_THREAD      8u
 #define RUM_OBJECT_EVENT       9u

@@ -195,8 +195,8 @@ so large mapping operations can delay timer delivery. Region-policy scans are
 bounded by the 64-record limit.
 
 Every syscall except exit and the three memory operations acquires a thread-owned
-mapping lease before it validates or copies user storage. The lease retains all
-existing user mappings and their permissions until the call returns, even if it
+mapping lease before it validates or copies user storage. The lease retains
+dynamic mappings and their permissions until the call returns, even if it
 blocks. Syscall copies still validate every page for their required access;
 retention does not make an invalid pointer valid or freeze buffer contents.
 
@@ -207,21 +207,22 @@ mappings. Space destruction also refuses a retained space. Other address spaces
 are unaffected, and leases do not hold task switching or interrupts across waits.
 
 The common syscall return drops its lease before returning to user mode.
-Termination releases a thread's outstanding lease after handle cleanup when
-cancellation abandons a blocked kernel continuation. The thread records whether
+Termination drops a thread's active I/O reference and releases its outstanding
+lease before shared handle cleanup. The thread records whether
 it owns a lease so termination and normal completion cannot release it twice.
 The last release permits subsequent mapping changes; counter underflow and
 overflow are refused.
 
-There is still one user thread per private address space. The lease is deliberately
-coarse: even calls that finish copying their packets before a wait retain the
-entire user mapping set. Future user threads must preserve this exclusion rule
-or replace it with explicit per-range retention, checked under the same memory
-ownership lock as mutation. A future nonblocking release/protection can return
-`EBUSY` while another thread's syscall is outstanding; callers must handle that
-result. Shared address spaces and SMP require an additional concurrency audit.
-Future asynchronous I/O must transfer retention to the request until completion;
-returning from a syscall alone cannot end that request's buffer lifetime.
+Each sibling can hold a lease independently. Even a sleeping thread can cause
+another thread's release or protection request to return `EBUSY`. A dynamic
+region containing a sibling's saved ESP also resists release and write removal.
+
+Worker stacks use a separate lifetime check. Each syscall records the worker
+stacks touched during buffer validation. After a worker exits, the kernel waits
+until no live thread has its ESP or a retained syscall buffer in that stack
+before unmapping it and completing joins. An unrelated lease cannot delay a
+join. An ordinary pointer stored in user memory does not pin a stack. Keep
+shared data in longer-lived storage if another thread may use it after exit.
 
 Trusted raw paging mutation is reserved for loading/administering spaces and
 deliberate kernel fault-injection fixtures; it bypasses the public lease check.

@@ -44,10 +44,12 @@ static struct rum_arguments arguments(const char *mode, rum_pid_t unrelated)
     }
     return args;
 }
-static uint32_t consume(void)
+static uint32_t consume(unsigned keep)
 {
     uint32_t head = 0, page;
-    while ((page = pmm_allocate_page())) { *(uint32_t *)(uintptr_t)page = head; head = page; }
+    while (pmm_stats().free_pages > keep && (page = pmm_allocate_page())) {
+        *(uint32_t *)(uintptr_t)page = head; head = page;
+    }
     return head;
 }
 static void release(uint32_t head)
@@ -57,7 +59,7 @@ static void release(uint32_t head)
         check(pmm_free_page(head), "release fixture exhaustion pages"); head = next;
     }
 }
-static void exercise(const char *mode, bool session, bool oom, bool copy)
+static void exercise(const char *mode, bool session, int free_frames, bool copy)
 {
     serial_writestring("rum_lifecycle_case "); serial_writestring(mode); serial_writestring("\n");
     uint32_t pages = pmm_stats().free_pages;
@@ -79,7 +81,7 @@ static void exercise(const char *mode, bool session, bool oom, bool copy)
           paging_user_protect(process.space, PAGE + 8192, 1, 0), "load parent and cross-page buffers");
     task_id parent = task_create_foreground_process(&process);
     check(parent && (!session || task_mark_foreground_shell(parent)), "publish parent with exact shell authority");
-    uint32_t held = oom ? consume() : 0;
+    uint32_t held = free_frames >= 0 ? consume((unsigned)free_frames) : 0;
     if (copy) {
         do { check(task_yield() && task_query(parent, &info) && info.state != TASK_EXITED, "run parent into WAIT"); }
         while (info.state != TASK_BLOCKED);
@@ -94,7 +96,7 @@ static void exercise(const char *mode, bool session, bool oom, bool copy)
     check(task_foreground_end(parent) && task_reap_process(parent), "collect foreground parent");
     check(task_wait_process(unrelated, &info) && info.exit_status == 0 && task_reap_process(unrelated),
           "unrelated completion was never stolen");
-    if (oom) release(held);
+    release(held);
     /* Adopted children cancel on their own stacks; allow their deferred cleanup. */
     for (unsigned tries = 0; tries < RUM_TASK_CAPACITY * 3u; ++tries) {
         check(task_snapshot_read(&snapshot), "orphan ownership snapshot");
@@ -127,13 +129,17 @@ void kernel_main(uint32_t magic, uint32_t information)
     check(fs_mount_disk(fs_test_backend()) == FS_OK, "directory backend");
     pic_unmask(0);
     for (unsigned i = 0; i < 2; ++i) {
-        exercise("invalid", false, false, false);
-        exercise("normal", false, false, false);
-        exercise("session", true, false, false);
-        exercise("orphan", false, false, false);
-        exercise("oom", false, true, false);
-        exercise("copywait", false, false, true);
+        exercise("invalid", false, -1, false);
+        exercise("normal", false, -1, false);
+        exercise("session", true, -1, false);
+        exercise("orphan", false, -1, false);
+        exercise("oom", false, 0, false);
+        exercise("copywait", false, -1, true);
+        exercise("threads", false, -1, false);
     }
+    const unsigned budgets[] = {0, 3, 4, 12, 19};
+    for (unsigned i = 0; i < sizeof budgets / sizeof budgets[0]; ++i)
+        exercise("thread-oom", false, (int)budgets[i], false);
     check(fs_unmount_disk() == FS_OK, "mount released after descendants exit");
     serial_writestring("rum_lifecycle_ok\n"); cpu_halt();
 }

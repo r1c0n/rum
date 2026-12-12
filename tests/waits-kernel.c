@@ -49,7 +49,7 @@ static void fixture_tick(void)
 }
 static void ledger(void)
 {
-    struct task_snapshot snapshot;
+    static struct task_snapshot snapshot;
     (void)task_reap();
     check(task_snapshot_read(&snapshot) && snapshot.count == 2 && !snapshot.event_waiters &&
           !snapshot.deadline_waiters && snapshot.created == snapshot.exited && snapshot.created == snapshot.reaped &&
@@ -130,7 +130,7 @@ void kernel_main(uint32_t magic, uint32_t information)
     task_id ids[5]; unsigned target = completed + 4;
     for (unsigned i = 0; i < 5; ++i) { ids[i] = task_create(worker, &group[i], NULL); check(ids[i], "broadcast worker"); }
     for (unsigned i = 0; i < 5; ++i) blocked(ids[i]);
-    struct task_snapshot snapshot;
+    static struct task_snapshot snapshot;
     check(task_snapshot_read(&snapshot) && snapshot.event_waiters == 5 && snapshot.deadline_waiters == 3,
           "independent event and deadline accounting");
     task_event_signal(&event); finish(target);

@@ -27,7 +27,7 @@ caller's descriptor and typed-handle tables. There is no target process argument
 | `typed_handles` | Occupied generation-aware handle entries |
 | `objects` | Distinct objects referenced by either of those tables |
 | `table_references` | Local table entries retaining those objects; equals descriptors plus typed handles |
-| `types[8]` | Distinct local objects by `RUM_OBJECT_*` type; index zero stays zero |
+| `types[8]` | Distinct objects of types 1–7. Index zero stays zero. |
 
 An alias adds a table reference but does not add an object. Opening the same file
 again creates another description and therefore another object. Pipe reader and
@@ -39,8 +39,10 @@ operation references, unpublished constructors or loader buffers. Tokens,
 addresses, paths, offsets, names and other processes' private data are absent.
 The snapshot acquires no references, allocates nothing, invokes no backend and
 does not change offsets, errors or ownership. It scans at most 64 entries under
-one short interrupt guard. The current implementation has one user thread per
-process; threading will need to preserve this table-snapshot contract.
+one short interrupt guard. Siblings see the same process tables. Thread objects
+count toward `objects` and their handles toward `typed_handles` and
+`table_references`. They have no bin in the original `types` array, so its
+sum may be smaller than `objects`.
 
 ## Wire contract
 

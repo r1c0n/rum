@@ -2,6 +2,7 @@
 #include <rum/abi/console.h>
 #include <rum/block.h>
 #include <rum/abi/syscall.h>
+#include <rum/abi/thread.h>
 #include <rum/cpu.h>
 #include <rum/elf.h>
 #include <rum/handles.h>
@@ -871,6 +872,7 @@ void syscall_dispatch(struct exception_frame *frame)
         cpu_halt();
     }
     /* The gate protects frame construction. No FS callback runs with IF clear. */
+    task_record_user_entry(frame);
     cpu_interrupt_enable();
     terminal_session_reconcile();
     task_cancel_current_if_requested();
@@ -883,6 +885,17 @@ void syscall_dispatch(struct exception_frame *frame)
     bool retained = needs_buffers && task_user_buffers_begin();
     if (needs_buffers && !retained) result = -RUM_EBUSY;
     else switch (frame->eax) {
+    case RUM_SYS_THREAD: {
+        struct rum_thread_request request;
+        if (frame->ecx || frame->edx) result = -RUM_EINVAL;
+        else if (!accessible(space, frame->ebx, sizeof request, true) ||
+                 !paging_copy_from_user(space, &request, frame->ebx, sizeof request)) result = -RUM_EFAULT;
+        else {
+            result = task_thread_request(&request);
+            if (!result && !paging_copy_to_user(space, frame->ebx, &request, sizeof request)) cpu_halt();
+        }
+        break;
+    }
     case RUM_SYS_PROCESS_OBJECT:
         result = frame->ecx || frame->edx ? -RUM_EINVAL : process_object_control(space, frame->ebx); break;
     case RUM_SYS_RESOURCES:

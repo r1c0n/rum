@@ -58,7 +58,7 @@ static void context_check(void)
     check(cr3 == info.directory && paging_directory_address(paging_active_space()) == cr3,
           "current task CR3");
     check((flags & 0x600) == 0x200, "kernel context IF/DF");
-    struct task_snapshot snapshot;
+    static struct task_snapshot snapshot;
     uint32_t before = pmm_stats().free_pages;
     check(task_snapshot_read(&snapshot) && snapshot.current == info.id &&
           snapshot.states[TASK_RUNNING] == 1, "atomic current-task snapshot");
@@ -99,7 +99,7 @@ static void protected_worker(void *argument)
 
 static void refuse_switch(void)
 {
-    struct task_snapshot before, after;
+    static struct task_snapshot before, after;
     check(task_snapshot_read(&before), "snapshot before protected callback");
     check(!task_yield() && !task_wait(&timed, task_event_sequence(&timed)) &&
           task_wait_for(&timed, timed.sequence, 2) == TASK_WAIT_INVALID && task_sleep(1) == -RUM_EBUSY,
@@ -218,7 +218,7 @@ void task_test_worker(void *argument)
 static void tick(void)
 {
     check(irq_in_handler(), "IRQ context marker");
-    struct task_snapshot snapshot;
+    static struct task_snapshot snapshot;
     check(task_snapshot_read(&snapshot) && snapshot.current == task_current_id(), "IRQ-safe snapshot");
     uint32_t before = pmm_stats().free_pages;
     check(!task_yield() && !task_wait(&timed, timed.sequence) &&
@@ -283,7 +283,7 @@ static __attribute__((noinline)) void allocation_boundaries(uint32_t baseline)
             check(candidate && directory, "allocation-boundary directory");
             struct heap_statistics heap = heap_stats();
             struct fs_statistics filesystem = fs_stats();
-            struct task_snapshot before, after;
+            static struct task_snapshot before, after;
             check(task_snapshot_read(&before), "allocation-boundary initial owners");
             uint32_t held = consume_until(remaining);
             check(!task_create(short_worker, NULL, candidate) &&
@@ -429,7 +429,7 @@ void kernel_main(uint32_t magic, uint32_t information)
     serial_initialize();
     idt_initialize();
     pic_initialize(); /* Mask/remap BIOS IRQs before enabling IF for task tests. */
-    struct task_snapshot snapshot;
+    static struct task_snapshot snapshot;
     memset(&snapshot, 0xFF, sizeof snapshot);
     check(!task_snapshot_read(NULL) && !task_snapshot_read(&snapshot) && !snapshot.count &&
           !snapshot.current && !paging_stats().spaces, "uninitialized snapshots fail without stale output");

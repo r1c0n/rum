@@ -95,22 +95,22 @@ preserve rights, references, offsets and buffer ownership.
 
 ### 4. User-thread creation, scheduling and join
 
-- [ ] Allow multiple scheduler threads to reference one process/address space.
+- [x] Allow multiple scheduler threads to reference one process/address space.
   Give each a complete saved user frame, kernel-entry stack and guarded user
   stack with explicit allocation and lifetime ownership.
-- [ ] Validate entry points, arguments, stack layout and flags before publishing
+- [x] Validate entry points, arguments, stack layout and flags before publishing
   a runnable thread. Initialize privately and unwind failure at every resource
   acquisition and mapping stage.
-- [ ] Add thread objects and public creation, self-identification, exit and
+- [x] Add thread objects and public creation, self-identification, exit and
   join operations with rights and stale-handle rejection. Define self-join,
   concurrent/repeated joins, retained results and closing an unjoined handle.
-- [ ] Update thread/process identity, address-space selection and TSS state
+- [x] Update thread/process identity, address-space selection and TSS state
   consistently at the trusted switch boundary. Preserve registers, guards and
   the current integer-only CPU restrictions.
-- [ ] Round-robin runnable threads and document how additional runnable threads
+- [x] Round-robin runnable threads and document how additional runnable threads
   affect a process's CPU share. Supported waits block only their calling thread;
   retain an idle path when none are ready.
-- [ ] Preserve the initial thread's existing launch stack and process ABI.
+- [x] Preserve the initial thread's existing launch stack and process ABI.
   Until step 5, use dedicated test entry points that avoid concurrent access
   to the current single-threaded C runtime.
 
