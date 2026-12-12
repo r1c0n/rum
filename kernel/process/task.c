@@ -1074,7 +1074,8 @@ rum_result_t task_job_operation(struct rum_job_request *request, const char *nam
         }
         saved = cpu_interrupt_save(); --job->operations; jobs_reclaim(job);
     } else result = -RUM_EINVAL;
-    if (job->owner && job->entry.state == RUM_JOB_DONE) {
+    /* A delegated wait may resume after the shell has been collected. */
+    if (job->owner && !job->abandoned && job->entry.state == RUM_JOB_DONE) {
         console_job_end(&shell->process->console, job->entry.job_id);
         job->entry.flags &= ~RUM_JOB_FOREGROUND;
     }
@@ -1130,6 +1131,25 @@ bool task_reap_process(task_id id)
 uint32_t task_reap(void)
 {
     return reap_exited(true);
+}
+
+bool task_drain_orphans(void)
+{
+    if (!task_blocking_allowed() || current != &tasks[BOOT]) return false;
+    struct task_event *event = &current->process->children_event;
+    for (;;) {
+        (void)reap_exited(false);
+        uint32_t observed = task_event_sequence(event);
+        bool pending = false;
+        for (unsigned i = 2; i < TASK_SLOTS; ++i) {
+            if (tasks[i].state != TASK_UNUSED && !tasks[i].user_slot && tasks[i].process->orphaned) {
+                pending = true;
+                break;
+            }
+        }
+        if (!pending) return true;
+        if (!task_wait(event, observed)) return false;
+    }
 }
 
 static bool switch_protected(void)
@@ -1264,6 +1284,9 @@ bool task_yield(void)
 
 static void release_thread_operations(void)
 {
+    if (current->retiring || current->waiting || current->wait_queue || current->deadline_active)
+        cpu_halt();
+    current->retiring = true;
     cpu_interrupt_enable();
     sync_abandon_current();
     terminal_session_exit(current->id);
@@ -1273,7 +1296,6 @@ static void release_thread_operations(void)
 
 static _Noreturn void exit_worker(rum_result_t status)
 {
-    current->retiring = true;
     release_thread_operations();
     (void)cpu_interrupt_save();
     if (current->completion) current->completion->status = status;
@@ -1368,7 +1390,6 @@ static _Noreturn void terminate_current(enum task_termination termination,
         };
     }
     if (current->user_slot) exit_worker(status);
-    current->retiring = true;
     release_thread_operations();
     drain_workers();
     if (object_handles_destroy(&current->process->objects)) cpu_halt();

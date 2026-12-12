@@ -188,6 +188,8 @@ rum_result_t task_claim_child(rum_pid_t id, bool nohang, struct task_information
 void task_unclaim_child(task_id id);
 bool task_reap_process(task_id id);
 uint32_t task_reap(void); /* Foreground; only exited, inactive resources. */
+/* Boot supervisor only. Wait for adopted groups without collecting owned children. */
+bool task_drain_orphans(void);
 
 /* Keep the event alive until all waiters resume. Capture its sequence before
    checking the associated queue/predicate, then wait with that snapshot.

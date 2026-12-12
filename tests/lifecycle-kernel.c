@@ -109,15 +109,10 @@ static void exercise(const char *mode, bool session, int free_frames, bool copy)
     check(info.termination == TASK_TERMINATION_EXIT && !info.exit_status && !task_handle_count(parent),
           "ring-3 lifecycle assertions and handle teardown");
     check(task_foreground_end(parent) && task_reap_process(parent), "collect foreground parent");
+    check(task_drain_orphans(), "drain adopted groups without collecting unrelated child");
     check(task_wait_process(unrelated, &info) && info.exit_status == 0 && task_reap_process(unrelated),
           "unrelated completion was never stolen");
     release(held);
-    /* Adopted children cancel on their own stacks; allow their deferred cleanup. */
-    for (unsigned tries = 0; tries < RUM_TASK_CAPACITY * 3u; ++tries) {
-        check(task_snapshot_read(&snapshot), "orphan ownership snapshot");
-        if (!snapshot.processes) break;
-        check(task_yield(), "drain adopted descendants");
-    }
     check(task_snapshot_read(&snapshot) && snapshot.count == 2 && !snapshot.processes &&
           snapshot.created == snapshot.exited && snapshot.exited == snapshot.reaped, "all completions and orphans reclaimed");
     const char *temporary[] = { "leaf.RDY", "tree.RDY", "cancel.RDY", "finish.CHD" };

@@ -119,13 +119,16 @@ static void userspace_session(void)
         uint32_t started = timer_ticks();
         struct task_information result;
         if (!task_wait_process(child, &result) || !task_foreground_end(child) || !task_reap_process(child)) cpu_halt();
-        if (result.termination == TASK_TERMINATION_EXIT && result.exit_status == RUM_SHELL_RECOVERY_STATUS) break;
         if (result.termination == TASK_TERMINATION_EXIT &&
             (result.exit_status == RUM_SHELL_SHUTDOWN_STATUS || result.exit_status == RUM_SHELL_REBOOT_STATUS)) {
             enum fs_error power_error = system_power(result.exit_status == RUM_SHELL_REBOOT_STATUS ? POWER_REBOOT : POWER_SHUTDOWN);
             print("Power request failed: "); print(fs_error_name(power_error)); print(".\n");
             break;
         }
+        /* Power requests have their own bounded drain. A new session must
+           start after the previous one's adopted groups release their I/O. */
+        if (!task_drain_orphans()) cpu_halt();
+        if (result.termination == TASK_TERMINATION_EXIT && result.exit_status == RUM_SHELL_RECOVERY_STATUS) break;
         if (result.termination == TASK_TERMINATION_EXIT && result.exit_status == RUM_SHELL_RESTART_STATUS) {
             failures = 0;
             print("Restarting the shell.\n");
