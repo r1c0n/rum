@@ -2,6 +2,7 @@
 #include <string.h>
 #include <errno.h>
 #include <rum/user.h>
+#include "runtime-lock.h"
 
 #define ALIGNMENT 16u
 #define ARENA_BYTES 65536u
@@ -12,6 +13,7 @@ struct block {
 _Static_assert(sizeof(struct block) % ALIGNMENT == 0, "aligned heap payloads");
 struct arena { struct block *first; uint32_t bytes; };
 static struct arena arenas[RUM_VM_REGION_LIMIT];
+static runtime_lock heap_lock;
 
 static int allocation_size(size_t bytes, size_t *rounded)
 {
@@ -60,7 +62,7 @@ static struct block *grow(size_t bytes)
     arenas[index] = (struct arena){ first, request.bytes };
     return first;
 }
-void *malloc(size_t bytes)
+static void *allocate_locked(size_t bytes)
 {
     if (!bytes) return NULL;
     size_t rounded;
@@ -73,7 +75,7 @@ void *malloc(size_t bytes)
     split(block, rounded); block->requested = bytes;
     return block + 1;
 }
-void free(void *pointer)
+static void release_locked(void *pointer)
 {
     if (!pointer) return;
     int saved = errno;
@@ -91,6 +93,19 @@ void free(void *pointer)
             }
     errno = saved;
 }
+void *malloc(size_t bytes)
+{
+    runtime_acquire(&heap_lock);
+    void *pointer = allocate_locked(bytes);
+    runtime_release(&heap_lock);
+    return pointer;
+}
+void free(void *pointer)
+{
+    runtime_acquire(&heap_lock);
+    release_locked(pointer);
+    runtime_release(&heap_lock);
+}
 void *calloc(size_t count, size_t bytes)
 {
     if (bytes && count > SIZE_MAX / bytes) { errno = ENOMEM; return NULL; }
@@ -99,10 +114,10 @@ void *calloc(size_t count, size_t bytes)
     if (pointer) memset(pointer, 0, total);
     return pointer;
 }
-void *realloc(void *pointer, size_t bytes)
+static void *resize_locked(void *pointer, size_t bytes)
 {
-    if (!pointer) return malloc(bytes);
-    if (!bytes) { free(pointer); return NULL; }
+    if (!pointer) return allocate_locked(bytes);
+    if (!bytes) { release_locked(pointer); return NULL; }
     size_t rounded;
     if (!allocation_size(bytes, &rounded)) return NULL;
     struct block *block = (struct block *)pointer - 1;
@@ -111,8 +126,15 @@ void *realloc(void *pointer, size_t bytes)
     if (block->bytes >= rounded) {
         split(block, rounded); block->requested = bytes; return pointer;
     }
-    void *replacement = malloc(bytes);
+    void *replacement = allocate_locked(bytes);
     if (!replacement) return NULL;
     memcpy(replacement, pointer, block->requested);
-    free(pointer); return replacement;
+    release_locked(pointer); return replacement;
+}
+void *realloc(void *pointer, size_t bytes)
+{
+    runtime_acquire(&heap_lock);
+    void *replacement = resize_locked(pointer, bytes);
+    runtime_release(&heap_lock);
+    return replacement;
 }

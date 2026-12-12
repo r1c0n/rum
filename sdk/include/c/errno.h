@@ -1,8 +1,8 @@
 #ifndef RUM_C_ERRNO_H
 #define RUM_C_ERRNO_H
 #include <rum/abi/error.h>
-/* Process-local for the current single-threaded runtime. */
-extern int errno;
+int *rum_errno_location(void);
+#define errno (*rum_errno_location())
 #define EINVAL RUM_EINVAL
 #define EFAULT RUM_EFAULT
 #define ENOMEM RUM_ENOMEM

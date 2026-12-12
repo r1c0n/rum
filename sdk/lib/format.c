@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <limits.h>
 #include <errno.h>
+#include "stream.h"
 
 /* Integer-only formatting. Unsupported conversions fail instead of consuming
    a variadic argument with an incorrect type. No floating-point runtime. */
@@ -15,7 +16,7 @@ struct output {
 };
 static void drain(struct output *out)
 {
-    if (out->pending && fwrite(out->buffer, 1, out->pending, out->file) != out->pending) out->error = 1;
+    if (out->pending && rum_write_locked(out->file, out->buffer, 1, out->pending) != out->pending) out->error = 1;
     out->pending = 0;
 }
 static void span(struct output *out, const char *text, size_t bytes)
@@ -150,8 +151,11 @@ int snprintf(char *restrict out, size_t capacity, const char *restrict text, ...
 int vfprintf(FILE *restrict file, const char *restrict text, va_list args)
 {
     if (!file || !text) { errno = EINVAL; return -1; }
+    if (!rum_stream_lock(file)) return -1;
     struct output target = { .file = file };
-    va_list copy; va_copy(copy, args); int result = format(&target, text, copy); va_end(copy); return result;
+    va_list copy; va_copy(copy, args); int result = format(&target, text, copy); va_end(copy);
+    rum_stream_unlock(file);
+    return result;
 }
 int fprintf(FILE *restrict file, const char *restrict text, ...)
 {

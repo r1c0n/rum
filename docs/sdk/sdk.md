@@ -6,16 +6,21 @@ It reports aliases and object types without pointers or global ownership data.
 The standalone SDK contains public headers, a startup object, `librum.a`, a
 processed linker script, the ELF validator source, an application builder and
 a project template. It does not contain kernel sources, a disk image or the
-cross compiler. This SDK targets the 0.8 application interfaces, including
+cross compiler. SDK interface 2 targets the 0.9 development kernel and adds
+[C workers and synchronization](application-runtime.md#threads). Programs built
+with the released 0.7 and 0.8 SDKs can still run unchanged. The SDK retains
 [typed object handles and I/O](object-handles.md). Export a descriptor with
 `rum_object_from_descriptor` to use the typed read/write, seek, directory and
 flush wrappers without opening another description. [Process handles](process-objects.md)
-provide explicit query/wait/termination rights and retained status. Existing 0.7
-applications retain their documented stream and memory behavior.
+provide explicit query/wait/termination rights and retained status.
 `rum_spawn_with_objects` selects [child handles and reduced grants](handle-inheritance.md)
 alongside stream mappings. Older version-1-only kernels reject its version-2
 spawn packet with `EINVAL`. New object calls return `ENOSYS` on a
 0.7 kernel; the older 0.6 release also lacks required memory/runtime calls.
+
+The new linker requests a per-thread control block. Keep the linker script,
+startup object, archive and headers from the same SDK together. Older kernels
+reject the new ELF flag even if the application only uses one thread.
 
 ## Export the SDK
 
@@ -96,9 +101,13 @@ byte. `--fault` and `--spin` exercise fault and Ctrl+C cleanup.
 .\rum.ps1 test -Suite sdk -Jobs 4
 ```
 
-The focused suite verifies package hashes and a build in a separate temporary
-directory, then runs that external application through ELF boot at 16 MiB and
-ISO boot at 64 MiB. It checks exact persistent bytes and page, region, mapping
-lease and handle counts after exit, fault and cancellation. It needs no network.
+The focused suite builds the template and [threaded example](../../sdk/examples/threads/main.c)
+in a temporary directory with only the exported SDK. It checks package hashes,
+boots the ELF at 16 MiB and the ISO at 64 MiB, and compares all 24 shared output
+records with their expected bytes. It also checks page, region, mapping lease
+and handle counts after exit, fault and cancellation. It needs no network.
+To test existing applications, set `RUM_COMPAT_SDK` and `RUM_COMPAT_SDK08`
+to the released 0.7 and 0.8 SDK ZIP paths visible to the build environment.
+The suite also detects those archives under the default release directories.
 The same checks are included in the normal suite. The optional
 [Doom compatibility probe](../development/doom-compatibility.md) is run separately.

@@ -3,9 +3,8 @@
 Each process starts with one thread and can create up to three workers through
 [`RUM_SYS_THREAD`](#wire-contract). They share the address space, handles and
 working directory. Each has a separate stack, register frame and scheduler
-state. The current C runtime still assumes a single caller. Use a dedicated
-assembly entry and raw syscalls for worker code until the SDK supports threads.
-Events, mutexes and semaphores are available inside the kernel.
+state. Applications can use [the SDK thread API](../sdk/application-runtime.md#threads)
+to start C workers and coordinate them with events, mutexes and semaphores.
 
 ## Capacity on a 16 MiB machine
 
@@ -26,7 +25,7 @@ foreground program. Worker creation also leaves the last execution slot free.
 | Private stack tables and directories | One stack-window table and one directory per process | Up to 16 × 8 KiB |
 | Scheduler metadata | Up to 34 thread records and 18 process containers | Budget 256 bytes per execution record and 4 KiB per container |
 
-The maximum is **713 frames (2,852 KiB)** including future TLS,
+The maximum is **713 frames (2,852 KiB)** including TLS,
 private directories and stack tables. The scheduler record budget adds at most
 80.5 KiB. Boot's existing 16 KiB stack is part of the kernel image. These are
 bounds on threading overhead. The kernel, page allocator, VM metadata, object
@@ -38,7 +37,7 @@ To reproduce the minimum-RAM check, build `build/tests/paging-ok.elf` and run
 `python3 scripts/smoke-test.py --paging-only`. The 16 MiB guest maps all 34
 kernel stacks, checks their guards through another page directory, reserves
 the remaining user-side frame budget through the physical allocator and
-returns every frame. The user portion of this check models the future mappings.
+returns every frame. The user portion of this check models maximum occupancy.
 
 Slot zero keeps the released initial ESP and argument layout. For user slot
 `i`, check `i < 4` before calculating `top = 0xc0000000 - i * 0x12000`.
@@ -47,7 +46,36 @@ page below the guard is reserved for TLS. All four slots fit in one PDE.
 Stack and TLS pages are process-owned mappings with thread-specific lifetime.
 Only kernel construction may install them. User VM operations must reject
 their release or reprotection. The ELF launcher maps slot zero. Each successful
-worker creation maps one more stack. TLS pages remain unmapped.
+worker creation maps one more stack.
+
+## i386 thread-local storage
+
+The SDK linker sets the OS-specific bit `RUM_ELF_PF_TCB_V1` (0x00100000) on
+the empty read/write GNU-stack header. The loader charges one extra page to
+the process budget and maps a writable thread control block (TCB) for slot zero.
+Legacy executables retain the flat GS selector, original stack and original
+page budget. Each worker gets a TCB when the kernel builds its stack.
+
+The page starts at `top - 0x12000`. The GDT has four ring-3 data descriptors
+with these fixed bases and a 4095-byte inclusive limit. The kernel checks the
+slot before calculating the base. No syscall accepts a caller-selected base.
+GS starts at `0x3b + 8 * slot`. The common interrupt path saves and restores
+GS alongside the other segment registers. Selecting a different process also
+changes CR3, so identical TLS addresses in separate processes map private frames.
+
+| Offset | Initial 32-bit value |
+| --- | --- |
+| 0 | Linear address of this TCB |
+| 4 | `RUM_TCB_VERSION` (1) |
+| 8 | Zero, the thread's C `errno` |
+| 12 | Reserved, zero |
+
+The remainder of the page starts zeroed. The kernel checks the initial mapping,
+header and selector before publication. User writes to the TCB cannot change
+the kernel's slot or thread identity. Siblings share the address space and
+can access each other's mappings. The reaper delays freeing a worker's TLS and
+stack while either is borrowed by a syscall or a saved ESP. Applications must
+keep GS intact. Compiler-generated TLS sections and dynamic TLS are unsupported.
 
 ## Owners and protection
 
@@ -59,7 +87,7 @@ worker creation maps one more stack. TLS pages remain unmapped.
 | CWD and directory pin | Process filesystem context. Resolve a relative path from a retained CWD snapshot. Swap the reference as a unit on chdir. |
 | Offset, pending error, append, backend pin | Shared open description. Serialize offset selection through I/O completion. Serialize append placement across descriptions at the filesystem as well. |
 | Jobs, foreground owner, console membership/event, root-shell role and delegated command text | Process/session registry. A thread owns only its active read or terminal lease. A sibling exit cannot close the session or transfer the foreground. |
-| TID, run state, stacks, kernel continuation, entry arguments, registers, TLS, slice and reschedule flag | Thread. Scheduler guard protects publication, switch and retirement. Update current identity, CR3, TSS entry stack and future TLS selector as one switch. |
+| TID, run state, stacks, kernel continuation, entry arguments, registers, TLS, slice and reschedule flag | Thread. Scheduler guard protects publication, switch and retirement. Restore the saved GS after selecting identity, CR3 and the TSS entry stack. |
 | Switch holds, event pointer/sequence, deadline, wake reason, active I/O reference and syscall scratch | Calling thread. Scheduler guard arbitrates wakeups. The syscall owns its copies, mapping lease and operation reference until it stops accessing their targets. |
 | Completion status and waiters | Referenced thread object retains the result after stack reclamation. Synchronization object owns its state, mutex owner or permit count. Scheduler guard couples state changes to waiter registration. |
 
@@ -251,7 +279,11 @@ both `finished` and `status`.
 | QUERY | Thread handle with QUERY | TID, `finished` (0 or 1), status if finished |
 | JOIN | Thread handle with WAIT, `timeout_ms` | Same completed result as QUERY, or ETIMEDOUT on an unsatisfied poll/deadline |
 
-The following synchronization operations currently take kernel-resident packets.
+Syscall 41 (`RUM_SYS_SYNC`) takes a writable 48-byte `struct rum_sync_request`
+in EBX with ECX and EDX zero. Use `RUM_SYNC_ABI_VERSION` (1) and clear unused
+fields. The dispatcher retains the packet during waits and copies the result
+back on success, including `RUM_WAIT_ABANDONED`. The kernel service takes
+the same packet in kernel memory.
 
 | Synchronization operation | Rules |
 | --- | --- |

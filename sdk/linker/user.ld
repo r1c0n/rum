@@ -10,7 +10,7 @@ PHDRS
     text PT_LOAD FLAGS(5);
     rodata PT_LOAD FLAGS(4);
     data PT_LOAD FLAGS(6);
-    stack PT_GNU_STACK FLAGS(6);
+    stack PT_GNU_STACK FLAGS(6 | RUM_ELF_PF_TCB_V1);
 }
 
 SECTIONS
@@ -24,7 +24,7 @@ SECTIONS
     __user_end = ALIGN(RUM_ABI_PAGE_SIZE);
     ASSERT(__user_end <= RUM_ABI_PROGRAM_END, "user image exceeds program window")
     /* The complete image shares its committed-memory budget with the stack. */
-    ASSERT(__user_end - __user_start <= RUM_ABI_MEMORY_BYTES - RUM_ABI_STACK_SIZE,
+    ASSERT(__user_end - __user_start <= RUM_ABI_MEMORY_BYTES - RUM_ABI_STACK_SIZE - RUM_ABI_PAGE_SIZE,
            "user image exceeds process budget")
     ASSERT(SIZEOF(.text) <= RUM_ELF_SEGMENT_MEMORY_LIMIT &&
            SIZEOF(.rodata) <= RUM_ELF_SEGMENT_MEMORY_LIMIT &&

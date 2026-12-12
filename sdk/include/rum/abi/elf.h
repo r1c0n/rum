@@ -5,7 +5,7 @@
 #include <rum/abi/layout.h>
 
 /* Supported executable subset: static, little-endian ELF32 ET_EXEC for i386,
-   no interpreter, dynamic linking or TLS. Program headers govern loading. */
+   no interpreter, dynamic linking or PT_TLS. Program headers govern loading. */
 #define RUM_ELF_EXEC 2
 #define RUM_ELF_I386 3
 #define RUM_ELF_VERSION 1
@@ -20,6 +20,8 @@
 #define RUM_ELF_PF_X 1
 #define RUM_ELF_PF_W 2
 #define RUM_ELF_PF_R 4
+/* OS-specific PT_GNU_STACK flag. Request the fixed i386 thread control block. */
+#define RUM_ELF_PF_TCB_V1 0x00100000
 
 #ifndef __ASSEMBLER__
 struct rum_elf_header {

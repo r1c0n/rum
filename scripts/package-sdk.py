@@ -38,6 +38,7 @@ def package(output=None, root=ROOT):
     paths += [root / "sdk" / name for name in (
         "tools/build.py", "tools/check-user-elf.c", "tools/probe-doom.py",
         "template/Makefile", "template/build.ps1", "template/main.c",
+        "examples/threads/main.c",
         "probes/doom/headless.c", "probes/doom/platform.c", "probes/doom/include/inttypes.h", "probes/doom/include/strings.h")]
     for path in sorted(paths):
         if path.is_symlink():
@@ -49,9 +50,12 @@ def package(output=None, root=ROOT):
                            ("sdk/README-sdk.md", "README.md")):
         entries[target] = (root / source).read_bytes()
     revision, dirty = source_identity(root)
-    metadata = {"format_version": 1, "sdk_interface_version": 1, "development_series": "0.8",
+    metadata = {"format_version": 1, "sdk_interface_version": 2, "development_series": "0.9",
                 "target": "i686-elf", "abi_version": 1, "source_commit": revision, "source_dirty": dirty,
-                "required_features": ["private-regions-v1", "monotonic-clock-v1", "filesystem-v1", "typed-object-handles-v1", "typed-object-io-v1", "process-objects-v1", "spawn-object-grants-v1", "system-authority-v1", "local-resource-counts-v1"],
+                "required_features": ["private-regions-v1", "monotonic-clock-v1", "filesystem-v1",
+                                      "typed-object-handles-v1", "typed-object-io-v1", "process-objects-v1",
+                                      "spawn-object-grants-v1", "system-authority-v1", "local-resource-counts-v1",
+                                      "i386-tcb-v1", "threads-v1", "synchronization-v1"],
                 "files": {name: hashlib.sha256(data).hexdigest() for name, data in sorted(entries.items())}}
     entries["sdk.json"] = (json.dumps(metadata, indent=2) + "\n").encode()
     with tempfile.NamedTemporaryFile(dir=output.parent, prefix=".rum-sdk-", suffix=".zip", delete=False) as stream:

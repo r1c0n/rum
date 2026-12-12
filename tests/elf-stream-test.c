@@ -4,12 +4,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <rum/abi/error.h>
+#include <rum/abi/tls.h>
+#include <rum/cpu_layout.h>
 #include <rum/elf.h>
 #include <rum/elf-image.h>
 #include <rum/paging.h>
 
 struct mapping { uint32_t address, pages, flags; unsigned char *data; };
-struct paging_space { unsigned count; struct mapping mappings[RUM_ELF_PROGRAM_LIMIT + 1]; };
+struct paging_space { unsigned count; struct mapping mappings[RUM_ELF_PROGRAM_LIMIT + 2]; };
 static unsigned spaces, pages, allocation_calls, fail_allocation, copy_calls, fail_copy, protections, fail_protect;
 static bool deny(void) { return ++allocation_calls == fail_allocation; }
 struct paging_space *paging_space_create(void)
@@ -26,7 +28,7 @@ bool paging_space_destroy(struct paging_space *space)
 bool paging_user_allocate(struct paging_space *space, uint32_t address, uint32_t count, uint32_t flags)
 {
     if (deny()) return false;
-    assert(space->count < RUM_ELF_PROGRAM_LIMIT + 1);
+    assert(space->count < RUM_ELF_PROGRAM_LIMIT + 2);
     struct mapping *map = &space->mappings[space->count++];
     *map = (struct mapping){ address, count, flags, calloc(count, RUM_ABI_PAGE_SIZE) };
     assert(map->data); pages += count; return true;
@@ -106,6 +108,13 @@ static void inspect(struct task_process *process)
     assert(process->user_frame.core.eip == header.entry && process->user_frame.core.eflags == 0x202 &&
            !mapping(process->space, RUM_ABI_STACK_BASE - RUM_ABI_PAGE_SIZE, 1));
     assert(mapping(process->space, RUM_ABI_STACK_BASE, RUM_ABI_STACK_SIZE));
+    uint32_t base = RUM_ABI_STACK_BASE - 2 * RUM_ABI_PAGE_SIZE;
+    struct mapping *tls = mapping(process->space, base, RUM_ABI_PAGE_SIZE);
+    if (programs[3].flags & RUM_ELF_PF_TCB_V1) {
+        struct rum_tcb expected = { .self = base, .version = RUM_TCB_VERSION };
+        assert(process->user_frame.core.gs == USER_TLS_SELECTOR(0) && tls &&
+               !memcmp(tls->data, &expected, sizeof expected));
+    } else assert(!tls && process->user_frame.core.gs == USER_DATA_SELECTOR);
 }
 static void malformed(void)
 {
@@ -137,6 +146,12 @@ int main(void)
     fixture(); struct input input = {0};
     struct elf_source source = { sizeof image, &input, read_image };
     struct task_process process;
+    assert(!elf_load_process_from_source(&source, &args, &process)); inspect(&process);
+    assert(paging_space_destroy(process.space));
+    programs[3].flags |= RUM_ELF_PF_TCB_V1;
+    memcpy(image + header.phoff, programs, sizeof programs);
+    input = (struct input){0};
+    allocation_calls = copy_calls = protections = 0;
     assert(!elf_load_process_from_source(&source, &args, &process)); inspect(&process);
     unsigned reads = input.reads, copies = copy_calls, allocations = allocation_calls, protected = protections;
     assert(input.read_bytes == sizeof header + sizeof programs + programs[0].file_bytes + programs[1].file_bytes + programs[2].file_bytes);

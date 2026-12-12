@@ -1,6 +1,7 @@
 #include <rum/context.h>
 #include <rum/cpu_policy.h>
 #include <rum/abi/thread.h>
+#include <rum/abi/tls.h>
 #include <rum/heap.h>
 #include <rum/block.h>
 #include <rum/cpu.h>
@@ -254,8 +255,15 @@ static bool background_capacity(void)
 static bool valid_user_frame(const struct paging_space *space,
                              const struct exception_user_frame *frame)
 {
-    if (!space || !frame || frame->core.gs != USER_DATA_SELECTOR ||
-        frame->core.fs != USER_DATA_SELECTOR || frame->core.es != USER_DATA_SELECTOR ||
+    if (!space || !frame) return false;
+    if (frame->core.gs == USER_TLS_SELECTOR(0)) {
+        struct rum_tcb tcb;
+        uint32_t base;
+        if (!thread_tls_base(0, &base) || !paging_user_accessible(space, base, RUM_THREAD_TLS_SIZE, true) ||
+            !paging_copy_from_user(space, &tcb, base, sizeof tcb) || tcb.self != base ||
+            tcb.version != RUM_TCB_VERSION || tcb.error || tcb.reserved) return false;
+    } else if (frame->core.gs != USER_DATA_SELECTOR) return false;
+    if (frame->core.fs != USER_DATA_SELECTOR || frame->core.es != USER_DATA_SELECTOR ||
         frame->core.ds != USER_DATA_SELECTOR || frame->core.cs != USER_CODE_SELECTOR ||
         frame->ss != USER_DATA_SELECTOR || frame->core.vector || frame->core.error ||
         frame->core.eflags != IF + 2 || frame->esp % RUM_STACK_ALIGNMENT ||
@@ -596,7 +604,7 @@ void task_pin_user_range(const struct paging_space *space, uint32_t address, siz
     for (unsigned slot = 1; slot < RUM_PROCESS_THREAD_LIMIT; ++slot) {
         uint32_t top;
         thread_stack_top(slot, &top);
-        if (address < top && address + bytes > top - RUM_USER_STACK_SIZE)
+        if (address < top && address + bytes > top - RUM_USER_THREAD_STRIDE)
             current->pinned_stacks |= 1u << slot;
     }
 }
@@ -607,7 +615,7 @@ static bool uses_worker_stack(const struct task *thread, const struct task *work
     if (!thread_stack_top(worker->user_slot, &top)) cpu_halt();
     return (thread->pinned_stacks & (1u << worker->user_slot)) ||
         (!thread->retiring && thread->user_frame.esp <= top &&
-         thread->user_frame.esp >= top - RUM_USER_STACK_SIZE);
+         thread->user_frame.esp > top - RUM_USER_THREAD_STRIDE);
 }
 
 task_id task_current_member_id(void)
@@ -888,12 +896,24 @@ static rum_result_t create_thread(struct rum_thread_request *request)
     struct task worker = { .id = next_id, .state = TASK_RUNNABLE, .user_slot = index,
         .process = owner, .completion = result };
     cpu_user_frame_initialize(&worker.user_frame, request->start, top);
+    worker.user_frame.core.gs = USER_TLS_SELECTOR(index);
     worker.user_frame.core.eax = request->argument;
     if (!new_stack(&worker, (unsigned)(slot - tasks) - 1)) { error = -RUM_ENOMEM; goto discard; }
     if (!paging_user_allocate(owner->space, top - RUM_USER_STACK_SIZE,
                               RUM_USER_STACK_SIZE / RUM_PAGE_SIZE, PAGING_WRITABLE)) {
         error = -RUM_ENOMEM;
         goto discard_kernel_stack;
+    }
+    struct rum_tcb tcb = { .version = RUM_TCB_VERSION };
+    if (!thread_tls_base(index, &tcb.self) ||
+        !paging_user_allocate(owner->space, tcb.self, 1, PAGING_WRITABLE)) {
+        if (!paging_release_worker_stack(owner->space, index, false)) cpu_halt();
+        error = -RUM_ENOMEM;
+        goto discard_kernel_stack;
+    }
+    if (!paging_copy_to_user(owner->space, tcb.self, &tcb, sizeof tcb)) {
+        error = -RUM_EIO;
+        goto discard_user_stack;
     }
     prepare_stack(&worker);
     uint32_t saved = cpu_interrupt_save();
@@ -908,7 +928,8 @@ static rum_result_t create_thread(struct rum_thread_request *request)
     }
     cpu_interrupt_restore(saved);
     if (!error) return 0;
-    if (!paging_release_worker_stack(owner->space, index)) cpu_halt();
+discard_user_stack:
+    if (!paging_release_worker_stack(owner->space, index, true)) cpu_halt();
 discard_kernel_stack:
     if (!paging_kernel_stack_release(worker.stack_slot)) cpu_halt();
 discard:
@@ -924,7 +945,7 @@ static void reap_worker(struct task *worker)
         if (peer->state != TASK_UNUSED && peer->state != TASK_EXITED && peer->process == worker->process &&
             uses_worker_stack(peer, worker)) return;
     }
-    if (!paging_release_worker_stack(worker->process->space, worker->user_slot) ||
+    if (!paging_release_worker_stack(worker->process->space, worker->user_slot, true) ||
         !paging_kernel_stack_release(worker->stack_slot)) cpu_halt();
     worker->process->retired_stacks &= ~(1u << worker->user_slot);
     if (worker->completion) {

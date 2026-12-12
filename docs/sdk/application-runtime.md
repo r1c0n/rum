@@ -1,6 +1,6 @@
 # Application runtime
 
-rum applications use a small, single-threaded C runtime built separately from
+rum applications use a small C runtime built separately from
 the kernel. Include `<stdlib.h>`, `<string.h>`, `<stdio.h>` and `<errno.h>` for
 the supported C functions, and `<rum/user.h>` for direct OS operations.
 The build searches `sdk/include/c/` for the C headers and `sdk/include/` for
@@ -168,18 +168,81 @@ a short element count) and set positive `errno` on errors. Numeric errno
 values match rum's public error constants, not host libc values. Successful
 calls need not clear a previous error.
 
-Returning from `main` calls `exit`, which attempts `fflush(NULL)` before
-`rum_exit`. `abort` terminates with failure without flushing. A direct
+Returning from `main` calls `exit`, which flushes available output streams
+before `rum_exit`. It skips busy streams so an outstanding pipe operation
+cannot prevent shutdown. `abort` terminates with failure without flushing. A direct
 `rum_exit`, fault or cancellation does not run C cleanup, although kernel
 resource cleanup still runs. Check `fflush` and `fclose` explicitly when an
 application must report write failures; `exit` cannot report flush failures
 back to its caller.
 
-Allocator state, stream state and `errno` are private to each process and
-currently assume one userspace thread. They have no locks, thread-local
-storage or signal-handler reentrancy contract. Thread support must address
-those shared states before applications use the runtime concurrently within
-one process.
+## Threads
+
+Include `<rum/threads.h>` and `<rum/user.h>`. A process can have one initial
+thread and three workers. Each worker receives one pointer and returns a
+signed status. Keep the argument alive until the worker finishes.
+
+```c
+static rum_result_t increment(void *arg)
+{
+    ++*(int *)arg;
+    return 0;
+}
+
+int main(void)
+{
+    int count = 0;
+    rum_object_handle_t worker;
+    rum_result_t status;
+    if (rum_thread_create(increment, &count, &worker)) return 1;
+    if (rum_thread_join(worker, RUM_WAIT_FOREVER, &status)) return 2;
+    if (rum_object_close(worker)) return 3;
+    return status || count != 1;
+}
+```
+
+The SDK transfers a private startup record to the worker. Its entry stub
+aligns the stack, frees that record before calling the function and passes
+the return value to `rum_thread_exit`. Returning from `main` or calling
+`rum_exit` from any thread ends the process. Join first if work must finish.
+`rum_thread_self()` gives the current TID. Use `rum_thread_query` for a
+nonblocking status snapshot. A timeout of zero polls. Only a completed join
+publishes the worker's result and permits the example to read `count` safely.
+
+For shared mutable data, create an initially unlocked mutex with
+`rum_sync_create(RUM_OBJECT_MUTEX, 0, 0, 0, &lock)`. Acquire it with
+`rum_sync_wait(lock, RUM_OBJECT_MUTEX, RUM_WAIT_FOREVER)` and release with
+`rum_sync_signal(lock, RUM_OBJECT_MUTEX, 0)`. A positive `RUM_WAIT_ABANDONED`
+means the old owner exited and the caller owns the mutex. Repair or discard
+the protected data before unlocking. Use `rum_object_close` when done.
+See [the synchronization operations](../kernel/threading.md#wire-contract)
+for events, semaphores, rights and timeouts.
+
+### Runtime locking
+
+- `errno` starts at zero in each [thread control block](../kernel/threading.md#i386-thread-local-storage).
+  Read it on the thread that observed the error. Its address expires at thread exit.
+- `malloc`, `calloc`, `realloc` and `free` serialize arena metadata with one
+  lock. A thread can free another thread's allocation after ownership transfers.
+  Coordinate all uses of the allocation itself. Concurrent access during
+  `free` or `realloc` is unsafe.
+- `fopen` reserves an empty slot atomically before opening a descriptor.
+  Failure releases the reservation. Each stream has a separate lock covering
+  one full call, including all chunks of `fprintf`, `fgets` and `puts`.
+  `fflush(NULL)` visits writable streams one at a time. Join other users
+  before closing a stream. Use an application lock for a sequence such as
+  seek followed by read, or for operations through distinct descriptor aliases.
+- The runtime never nests heap and stream locks or holds two stream locks.
+  They start unlocked in static storage and consume no object handles. A
+  contender yields in userspace. The owner can sleep in a stream operation,
+  so avoid holding an application lock needed by a pipe peer. The runtime
+  offers no fairness or signal-handler reentrancy guarantee.
+- String operations and `snprintf` use caller-owned buffers. Coordinate shared
+  writes. `remove` and `rename` follow the filesystem's ordinary namespace rules.
+
+Run `make test-runtime` to force switches during heap growth, opening streams
+and multi-chunk output. The external [threaded example](../../sdk/examples/threads/main.c)
+also exercises synchronization, failed allocation recovery and shared file output.
 
 ## Try the example
 

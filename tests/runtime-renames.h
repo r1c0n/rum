@@ -3,7 +3,7 @@
 #define calloc rt_calloc
 #define realloc rt_realloc
 #define free rt_free
-#define errno rt_errno
+#define RUM_RUNTIME_HOST 1
 #define exit rt_exit
 #define abort rt_abort
 #define memcpy rt_memcpy

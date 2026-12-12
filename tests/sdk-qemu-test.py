@@ -28,7 +28,11 @@ def main():
         images.build(disk); images.seed_system(disk)
         images.command("mcopy", "-i", str(disk), str(ROOT / "build/tests/sdk-app.elf"), "::/RUM/SDKAPP.ELF")
         images.command("mcopy", "-i", str(disk), str(ROOT / "build/tests/sdk-stress.elf"), "::/RUM/SDKMIX.ELF")
+        images.command("mcopy", "-i", str(disk), str(ROOT / "build/tests/sdk-threads.elf"), "::/RUM/THREADS.ELF")
         legacy = ROOT / "build/tests/sdk07-app.elf"
+        previous = ROOT / "build/tests/sdk08-app.elf"
+        if previous.is_file():
+            images.command("mcopy", "-i", str(disk), str(previous), "::/RUM/SDK08.ELF")
         if legacy.is_file():
             images.command("mcopy", "-i", str(disk), str(legacy), "::/RUM/SDK07.ELF")
         if args.doom:
@@ -38,6 +42,9 @@ def main():
         for ram, iso in ((16, False), (64, True)):
             disk.write_bytes(original)
             with shell.boot(args.qemu, ram, f"sdk-{ram}m", disk=disk, iso=iso) as console:
+                console.command("run /RUM/THREADS.ELF", "Threaded SDK example passed.", timeout=30)
+                if previous.is_file():
+                    console.command("run /RUM/SDK08.ELF /COMPAT08.BIN", "External SDK application passed.")
                 for _ in range(2):
                     console.command("run /RUM/SDKAPP.ELF /SDKTEST.BIN", "External SDK application passed.")
                     console.command("run /RUM/SDKAPP.ELF --fault", "Program stopped after a user fault.")
@@ -64,6 +71,14 @@ def main():
                                  "Object refs: 0 owners, 0 table entries, 0 operations"):
                     assert expected in diag, diag
             assert images.file_bytes(disk, "/SDKTEST.BIN") == bytes((i * 17) & 255 for i in range(8193))
+            if previous.is_file():
+                assert images.file_bytes(disk, "/COMPAT08.BIN") == bytes((i * 17) & 255 for i in range(8193))
+                print(f"PASS: {ram} MiB released 0.8 SDK application and exact bytes", flush=True)
+            records = images.file_bytes(disk, "/THREADS.TXT").splitlines(keepends=True)
+            expected_records = [f"{i}:{chr(65+i)*600}:{n:02d}\n".encode()
+                                for i in range(3) for n in range(8)]
+            assert sorted(records) == expected_records, "missing, duplicated or interleaved thread output"
+            print(f"PASS: {ram} MiB external thread example, TLS, synchronization and exact shared file records", flush=True)
             if legacy.is_file():
                 assert images.file_bytes(disk, "/COMPAT.BIN") == bytes((i * 17) & 255 for i in range(8193))
                 print(f"PASS: {ram} MiB released 0.7 SDK application, exact bytes, faults and cancellation", flush=True)

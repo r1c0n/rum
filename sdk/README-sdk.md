@@ -1,10 +1,11 @@
 # rum application SDK
 
-Build static i386 applications without the rum source tree. This SDK targets
-the 0.8 application interfaces. Typed I/O, process handles and explicit child
-grants require the corresponding kernel features listed in `sdk.json`;
-the documented 0.7 application interfaces remain supported. The older 0.6
-release lacks required memory/runtime calls. `sdk.json` records the target,
+Build static i386 applications without the rum source tree. SDK interface 2
+targets the 0.9 development kernel. Its linker requests a thread control block
+using the `RUM_ELF_PF_TCB_V1` flag. Keep headers, runtime, startup and linker
+script together. Older kernels reject the new flag. Existing single-threaded
+0.7 and 0.8 executables still run on the new kernel without rebuilding.
+`sdk.json` records the target,
 interface version, source provenance,
 required kernel features and SHA-256 hashes of the packaged files. SDK format
 version 1 is separate from the OS release number and syscall ABI version 1.
@@ -103,24 +104,56 @@ handles granted by trusted resource services; ordinary `rum_open` still returns
 a descriptor. Query needs QUERY rights and duplication needs DUPLICATE plus a
 subset of the source grant. Entries are non-inheritable unless explicitly
 marked `RUM_OBJECT_INHERIT`. See [the public packet definitions](include/rum/abi/object.h).
-These calls require the 0.8 kernel; the existing descriptor calls
-and their standard-stream, shared-offset and close-on-spawn rules are preserved.
+Thread and synchronization handles stay local to the creating process.
+
+## Threads
+
+Build [the threaded example](examples/threads/main.c) from a separate directory.
+
+```sh
+python3 "$RUM_SDK/tools/build.py" --cross-prefix /path/to/i686-elf- --output build/threads.elf "$RUM_SDK/examples/threads/main.c"
+```
+
+Install it as `/APPS/THREADS.ELF` using the steps above. On a writable test
+volume run `run /APPS/THREADS.ELF`. It creates or replaces `/THREADS.TXT`
+with 24 complete records. Three workers share a stream, allocate and resize
+buffers, check their own error state and update a mutex-protected count.
+
+Include `<rum/threads.h>` and `<rum/user.h>`. Up to three workers can join
+the initial thread in one process. `rum_thread_create(fn, arg, &handle)`
+starts a `rum_result_t fn(void *)`. Keep the argument alive until completion.
+Returning from the worker completes only that thread. Calling `rum_exit` or
+returning from `main` ends the process. Use
+`rum_thread_join(handle, RUM_WAIT_FOREVER, &status)` and then
+`rum_object_close(handle)`. A join can be repeated. A zero timeout polls.
+Other finite waits take milliseconds up to 24 hours.
+
+`rum_sync_create(type, flags, initial, maximum, &handle)` creates an event,
+mutex or semaphore. Set unused inputs to zero. Use `rum_sync_wait` to acquire
+and `rum_sync_signal` to release. The signal count is positive for semaphores
+and zero for other types. `RUM_WAIT_ABANDONED` grants the mutex after its owner
+exits. Inspect and repair the shared data before unlocking. Use
+`rum_event_reset` for manual events and `rum_sync_query` to inspect state.
+
+## Runtime limits
 
 Executables are static little-endian i386 ELF32 ET_EXEC, at most 16 MiB on disk
 with 16 program headers. LOADs must occupy distinct ordered pages in the user
 program window. The entry must be in file-backed executable bytes. The image,
-64 KiB stack and dynamic memory share a 16 MiB committed-page budget; physical
+64 KiB stacks, 4 KiB TLS pages and dynamic memory share a 16 MiB committed-page budget; physical
 RAM can run out earlier. Stack guards and private address spaces are enforced.
 Non-PAE paging has no NX bit. x87/MMX/SSE instructions are unsupported: keep the
-supplied integer-only compiler flags. Dynamic linking, TLS and constructors
-are not supported.
+supplied integer-only compiler flags. Reserve GS for the SDK. Compiler-generated
+TLS sections, dynamic linking and constructors are unsupported.
 
 `malloc`, `calloc`, `realloc` and `free` use private regions and 16-byte
 alignment. Zero-size allocation returns null; `realloc(pointer, 0)` frees it.
 Failed growth preserves the original allocation. Empty arenas return to the
-kernel; fragmented arenas may retain backing pages. `errno` is process-local,
-uses rum values and is set by C wrappers; direct `rum_*` calls return negative
-errors instead. The runtime currently assumes one userspace thread per process.
+kernel when possible. Fragmented or temporarily pinned arenas can be reused.
+`errno` is thread-local and uses rum error values. Direct `rum_*` calls
+return negative errors. The allocator serializes metadata changes and stdio
+locks each stream for one call. Synchronize shared data and multi-call sequences
+yourself. Finish all uses before freeing a buffer or closing a stream.
 
 The C subset includes byte/string operations, file streams and integer
 `printf`/`snprintf` formatting. Floating-point formatting, scanning, locale,

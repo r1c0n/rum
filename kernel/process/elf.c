@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include <rum/abi/elf.h>
 #include <rum/abi/layout.h>
+#include <rum/abi/tls.h>
 #include <rum/cpu_policy.h>
 #include <rum/cpu.h>
 #include <rum/elf.h>
@@ -111,6 +112,12 @@ rum_result_t elf_load_process_from_source(const struct elf_source *source,
     if (!result && !paging_user_allocate(space, top - RUM_USER_STACK_SIZE, STACK_PAGES, PAGING_WRITABLE))
         result = -RUM_ENOMEM;
     if (!result && !build_stack(space, arguments, top, &stack)) result = -RUM_EIO;
+    if (!result && plan.tcb) {
+        struct rum_tcb tcb = { .version = RUM_TCB_VERSION };
+        if (!thread_tls_base(0, &tcb.self) ||
+            !paging_user_allocate(space, tcb.self, 1, PAGING_WRITABLE)) result = -RUM_ENOMEM;
+        else if (!paging_copy_to_user(space, tcb.self, &tcb, sizeof tcb)) result = -RUM_EIO;
+    }
     if (result) {
         if (!paging_space_destroy(space)) cpu_halt();
         return result;
@@ -118,6 +125,7 @@ rum_result_t elf_load_process_from_source(const struct elf_source *source,
 
     process->space = space;
     cpu_user_frame_initialize(&process->user_frame, plan.entry, stack);
+    if (plan.tcb) process->user_frame.core.gs = USER_TLS_SELECTOR(0);
     return 0;
 }
 

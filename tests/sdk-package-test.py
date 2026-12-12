@@ -58,6 +58,8 @@ def main():
         assert "spawn-object-grants-v1" in metadata["required_features"]
         assert "system-authority-v1" in metadata["required_features"]
         assert "local-resource-counts-v1" in metadata["required_features"]
+        assert metadata["sdk_interface_version"] == 2 and metadata["abi_version"] == 1
+        assert {"i386-tcb-v1", "threads-v1", "synchronization-v1"} <= set(metadata["required_features"])
         project = directory / "external application"; shutil.copytree(sdk / "template", project)
         result = subprocess.run(["make", "RUM_SDK=" + str(sdk), "CROSS_PREFIX=" + args.cross_prefix], cwd=project,
                                 capture_output=True, text=True)
@@ -93,6 +95,10 @@ def main():
                         "--output", str(mixed), str(stress)], check=True, capture_output=True)
         assert mixed.stat().st_size > 65536, "integration image must exercise larger executable loading"
         shutil.copyfile(mixed, args.output.with_name("sdk-stress.elf"))
+        threaded = project / "build/threads.elf"
+        subprocess.run(["python3", str(sdk / "tools/build.py"), "--cross-prefix", args.cross_prefix,
+                        "--output", str(threaded), str(sdk / "examples/threads/main.c")], cwd=project, check=True)
+        shutil.copyfile(threaded, args.output.with_name("sdk-threads.elf"))
         if args.doom_source:
             subprocess.run(["python3", str(sdk / "tools/probe-doom.py"), "--source", str(args.doom_source.resolve()),
                 "--output", str(ROOT / "build/doom-probe"), "--cross-prefix", args.cross_prefix], check=True)
@@ -107,6 +113,14 @@ def main():
     else:
         args.output.with_name("sdk07-app.elf").unlink(missing_ok=True)
         print("NOTE: released SDK compatibility needs RUM_COMPAT_SDK; the clean release gate requires it.")
+    sdk08 = Path(os.environ.get("RUM_COMPAT_SDK08", ROOT / "build/releases/0.8.0-a0579a7/rum-sdk.zip"))
+    if sdk08.is_file() or "RUM_COMPAT_SDK08" in os.environ:
+        subprocess.run(["python3", str(ROOT / "tests/sdk-compat-build.py"), "--series", "0.8",
+                        "--sdk", str(sdk08.resolve()), "--output", str(args.output.with_name("sdk08-app.elf")),
+                        "--cross-prefix", args.cross_prefix], check=True)
+    else:
+        args.output.with_name("sdk08-app.elf").unlink(missing_ok=True)
+        print("NOTE: set RUM_COMPAT_SDK08 to check the released 0.8 SDK.")
     print("PASS: SDK manifest, public-only headers and external build with spaces and no OS rebuild")
 
 

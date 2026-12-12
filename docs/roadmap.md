@@ -120,21 +120,21 @@ join races, thread limits, identity reuse and failed construction cleanup.
 
 ### 5. TLS, concurrent runtime and standalone SDK
 
-- [ ] Define the supported TLS/TCB layout, initialization and access method
+- [x] Define the supported TLS/TCB layout, initialization and access method
   for i386. Validate configured bases and retain mappings until the owning
   thread is inactive. Dynamic-library TLS remains outside this release.
-- [ ] Publish TLS state before the thread runs and restore it during switches.
+- [x] Publish TLS state before the thread runs and restore it during switches.
   Give `errno` and other declared thread-local runtime state separate storage.
-- [ ] Make allocator and stdio state safe for supported concurrent use. Define
+- [x] Make allocator and stdio state safe for supported concurrent use. Define
   per-stream locking, lock order, initialization and failure behavior without
   blocking under incompatible kernel scopes.
-- [ ] Add SDK thread/synchronization wrappers and a startup trampoline that
+- [x] Add SDK thread/synchronization wrappers and a startup trampoline that
   turns worker-function return into thread exit, not process exit. Document
   which C functions support concurrent calls.
-- [ ] Preserve released single-threaded binaries and explain why programs
+- [x] Preserve released single-threaded binaries and explain why programs
   opting into threads need the updated SDK/runtime. Version new features and
   diagnostic layouts without changing existing packet sizes or call meanings.
-- [ ] Provide an external example using shared memory, synchronization,
+- [x] Provide an external example using shared memory, synchronization,
   thread-local errors, heap allocation and file I/O through public interfaces.
 
 Validation: compare TLS across switches and processes. Stress allocator/stream

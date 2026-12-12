@@ -182,19 +182,18 @@ callee-saved registers.
 | 38 | `rum_process_*` | Process object request | Handle, information or wait result according to operation |
 | 39 | `rum_resources(information)` | Writable 80-byte [resource snapshot](resource-diagnostics.md) | Zero, counts for the calling process |
 | 40 | `RUM_SYS_THREAD` | Writable 48-byte [thread request](../kernel/threading.md#wire-contract) | Zero, results in packet. Successful worker exit never returns. |
+| 41 | `RUM_SYS_SYNC` | Writable 48-byte [synchronization request](../kernel/threading.md#wire-contract) | Zero or `RUM_WAIT_ABANDONED` on success |
 
 ### Starting a worker
 
-Use `<rum/abi/thread.h>` and pass a request to
-`rum_syscall3(RUM_SYS_THREAD, (uintptr_t)&request, 0, 0)`. A worker shares its
+Use [the SDK wrappers](application-runtime.md#threads) from `<rum/threads.h>`.
+A worker shares its
 process's PID, mappings, descriptors, typed handles and current directory.
 `RUM_THREAD_SELF` returns its own TID. The initial thread keeps the ELF entry
 stack described below. A worker starts with its argument in EAX and an empty
-stack. Use an assembly entry, call `RUM_THREAD_EXIT` to finish the worker, and
-close the returned handle after joining. Calling `rum_exit` ends the process.
-
-The SDK does not yet supply a worker trampoline or thread-safe C runtime.
-Avoid concurrent use of the allocator, stdio and shared error state.
+stack. The SDK entry stub arranges the C call and passes the return value to
+`RUM_THREAD_EXIT`. Close the returned handle after joining. Calling `rum_exit`
+ends the process.
 
 ### Buffers and return values
 
@@ -277,15 +276,16 @@ The validator accepts a deliberately small subset:
 - Entry point inside file-backed executable bytes.
 - Separate executable, read-only, and writable pages; writable executable
   segments are rejected.
-- No TLS, relocation runtime, shared libraries, constructors, or destructors.
+- No `PT_TLS`, relocation runtime, shared libraries, constructors, or destructors.
 
 The linker places text, constants, and data/BSS on distinct pages and emits a
-nonexecutable GNU-stack descriptor. The loader zeroes BSS, segment padding, and
+nonexecutable GNU-stack descriptor with the [v1 TCB flag](../kernel/threading.md#i386-thread-local-storage).
+The loader zeroes BSS, segment padding, and
 unused stack bytes before publication. i386 non-PAE paging has no NX bit, so
 rejecting writable executable input remains a software policy.
 
-Each stripped executable must fit `RUM_ELF_IMAGE_LIMIT` (16 MiB). LOAD pages and
-the stack share the existing 16 MiB committed-memory budget with later heap
+Each stripped executable must fit `RUM_ELF_IMAGE_LIMIT` (16 MiB). LOAD pages,
+thread stacks and TLS share the 16 MiB committed-memory budget with later heap
 allocations. This is independent of FAT16 file sizes and does not reserve RAM.
 The debug and stripped ELFs are compared in bounded chunks to ensure stripping
 did not change the load image. See [executable loading](../kernel/executable-loading.md)
