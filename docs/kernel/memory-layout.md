@@ -48,10 +48,11 @@ must be able to switch stacks while changing CR3. They remain supervisor-only.
 | Resource | Limit | Enforced by |
 | --- | --- | --- |
 | Worker/process records | 16, plus permanent boot and idle records | Task registry |
-| Private user memory | 16 MiB per address space, including user stack | Paging |
+| Private user memory | 16 MiB per address space, including all user stacks and TLS | Paging |
 | Kernel stack | 16 KiB plus a 4 KiB guard | Stack-slot paging |
 | Kernel stack slots | 34 reserved, covering idle, 32 execution slots and emergency | Layout assertions |
 | User stack | 64 KiB plus a 4 KiB guard | User mapping API |
+| Thread control block | 4 KiB below each guard for TLS-enabled programs | ELF loader and worker creation |
 | Arguments | 32 including `argv[0]` | Public ABI and launch validation |
 | Argument strings | 4096 bytes including NULs | Public ABI and launch validation |
 | Executable files | 16 MiB; LOAD pages and stack still share the 16 MiB process budget | ELF loader |

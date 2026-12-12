@@ -36,7 +36,8 @@ program headers into bounded kernel storage and checks:
 - The ELF identification, target, version, header sizes and program count.
 - Program-table multiplication, offsets and complete file spans.
 - Supported segment types: LOAD, NULL and one empty read/write GNU-stack
-  descriptor. Interpreter, dynamic, TLS and unknown types are rejected.
+  descriptor. The latter may request [a v1 thread control block](threading.md#i386-thread-local-storage).
+  Interpreter, dynamic, `PT_TLS` and unknown types are rejected.
 - `p_filesz <= p_memsz`, segment size limits and the aggregate page budget.
 - Power-of-two alignment, including the ELF rule that file and virtual
   offsets are congruent modulo page size. A LOAD may start inside a page.

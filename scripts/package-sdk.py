@@ -38,7 +38,7 @@ def package(output=None, root=ROOT):
     paths += [root / "sdk" / name for name in (
         "tools/build.py", "tools/check-user-elf.c", "tools/probe-doom.py",
         "template/Makefile", "template/build.ps1", "template/main.c",
-        "examples/threads.c",
+        "examples/threads/main.c",
         "probes/doom/headless.c", "probes/doom/platform.c", "probes/doom/include/inttypes.h", "probes/doom/include/strings.h")]
     for path in sorted(paths):
         if path.is_symlink():

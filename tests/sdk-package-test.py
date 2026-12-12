@@ -97,7 +97,7 @@ def main():
         shutil.copyfile(mixed, args.output.with_name("sdk-stress.elf"))
         threaded = project / "build/threads.elf"
         subprocess.run(["python3", str(sdk / "tools/build.py"), "--cross-prefix", args.cross_prefix,
-                        "--output", str(threaded), str(sdk / "examples/threads.c")], cwd=project, check=True)
+                        "--output", str(threaded), str(sdk / "examples/threads/main.c")], cwd=project, check=True)
         shutil.copyfile(threaded, args.output.with_name("sdk-threads.elf"))
         if args.doom_source:
             subprocess.run(["python3", str(sdk / "tools/probe-doom.py"), "--source", str(args.doom_source.resolve()),

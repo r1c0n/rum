@@ -1,4 +1,4 @@
-/* Build with the standalone SDK. Run on a writable volume. */
+/* Standalone SDK example. Creates or replaces /THREADS.TXT on a test volume. */
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>

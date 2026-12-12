@@ -6,7 +6,7 @@ files in `arch/i386/`.
 
 ## Descriptor tables
 
-rum uses a flat 32-bit GDT:
+The 32-bit GDT includes flat code and data segments and four bounded TLS slots.
 
 | Selector | Purpose |
 | --- | --- |
@@ -16,6 +16,7 @@ rum uses a flat 32-bit GDT:
 | `0x23` | Ring-3 data and stack |
 | `0x28` | Normal 32-bit task-state segment |
 | `0x30` | Double-fault task-state segment |
+| `0x3b`, `0x43`, `0x4b`, `0x53` | Ring-3 [TLS pages](threading.md#i386-thread-local-storage) selected by GS |
 
 The normal TSS supplies the ring-0 stack used when the CPU enters the kernel
 from ring 3. The scheduler updates its ESP0 and CR3 whenever it changes the
