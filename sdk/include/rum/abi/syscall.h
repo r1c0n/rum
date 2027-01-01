@@ -51,7 +51,8 @@
 #define RUM_SYS_RESOURCES 39 /* ebx: in/out rum_resource_information; other args zero */
 #define RUM_SYS_THREAD 40 /* ebx: in/out rum_thread_request; other arguments zero */
 #define RUM_SYS_SYNC 41 /* ebx: in/out rum_sync_request; other arguments zero */
-#define RUM_SYS_COUNT  42
+#define RUM_SYS_THREAD_RESOURCES 42 /* ebx: in/out rum_thread_resources; other args zero */
+#define RUM_SYS_COUNT  43
 #define RUM_ABI_PID_MAX 0x7FFFFFFF /* Positive IDs fit the signed result type. */
 
 #define RUM_STDIN  0

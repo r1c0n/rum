@@ -1,7 +1,7 @@
 # rum application SDK
 
 Build static i386 applications without the rum source tree. SDK interface 2
-targets the 0.9 development kernel. Its linker requests a thread control block
+targets rum 0.9.0. Its linker requests a thread control block
 using the `RUM_ELF_PF_TCB_V1` flag. Keep headers, runtime, startup and linker
 script together. Older kernels reject the new flag. Existing single-threaded
 0.7 and 0.8 executables still run on the new kernel without rebuilding.
@@ -18,6 +18,12 @@ returns zero or a negative error. Type counts use `RUM_OBJECT_*` indices.
 Aliases count as additional table references, not additional objects. No global
 reference counts, tokens, names or addresses are exposed. This requires
 `local-resource-counts-v1`; older kernels return `ENOSYS`.
+
+Use `rum_thread_resources(&counts)` from `<rum/threads.h>` for a separate
+40-byte snapshot of live and blocked threads, timed waits, TLS pages and
+distinct thread, event, mutex and semaphore objects. See `examples/threads`
+for worker creation, synchronization and shared file output.
+
 `system-authority-v1` protects `/RUM` from userspace changes. Keep writable
 application binaries/data in `/APPS`, `/HOME` or another ordinary directory;
 system updates use the kernel recovery installer. Names and inherited writable

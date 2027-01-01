@@ -45,6 +45,9 @@ def main():
                 console.command("run /RUM/THREADS.ELF", "Threaded SDK example passed.", timeout=30)
                 if previous.is_file():
                     console.command("run /RUM/SDK08.ELF /COMPAT08.BIN", "External SDK application passed.")
+                    console.command("run /RUM/SDK08.ELF --fault", "Program stopped after a user fault.")
+                    console.type("run /RUM/SDK08.ELF --spin\n"); console.wait("sdk cancellation ready\r\n")
+                    console.send("ctrl", "c"); console.wait("Program cancelled.\r\n/> ")
                 for _ in range(2):
                     console.command("run /RUM/SDKAPP.ELF /SDKTEST.BIN", "External SDK application passed.")
                     console.command("run /RUM/SDKAPP.ELF --fault", "Program stopped after a user fault.")
@@ -65,12 +68,18 @@ def main():
                 console.command("recovery", "Kernel recovery shell.")
                 diag = console.command("diag")
                 for expected in ("Processes: 0 | 0 user tables, 0 user pages",
+                                 "User threads: 0 live, 0 blocked, 0 TLS pages",
+                                 "Waits: 0 queued, 0 timed",
+                                 "Thread objects: 0 | 0 events, 0 mutexes, 0 semaphores",
                                  "Memory regions: 0 | dynamic: 0 | buffer leases: 0", "Paging metadata: 0 bytes",
                                  "Handles: 0 descriptors, 0 open descriptions, 0 aliases", "Terminal: normal",
                                  "Objects: 0 allocated | 0 published, 0 constructing, 0 destroying",
                                  "Object refs: 0 owners, 0 table entries, 0 operations"):
                     assert expected in diag, diag
             assert images.file_bytes(disk, "/SDKTEST.BIN") == bytes((i * 17) & 255 for i in range(8193))
+            mixed = images.file_bytes(disk, "/MIX.BIN")
+            assert sorted(mixed[i:i+8193] for i in range(0, len(mixed), 8193)) == [
+                bytes([value]) * 8193 for value in b"ABC"], "shared handle lost or interleaved records"
             if previous.is_file():
                 assert images.file_bytes(disk, "/COMPAT08.BIN") == bytes((i * 17) & 255 for i in range(8193))
                 print(f"PASS: {ram} MiB released 0.8 SDK application and exact bytes", flush=True)

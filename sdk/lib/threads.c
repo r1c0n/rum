@@ -7,6 +7,13 @@ struct startup { rum_thread_fn entry; void *argument; };
 extern void rum_worker_entry(void);
 _Noreturn void rum_worker_main(struct startup *record);
 
+rum_result_t rum_thread_resources(struct rum_thread_resources *output)
+{
+    if (!output) return -RUM_EINVAL;
+    *output = (struct rum_thread_resources){ .version = RUM_THREAD_RESOURCES_VERSION, .size = sizeof *output };
+    return rum_syscall3(RUM_SYS_THREAD_RESOURCES, (uintptr_t)output, 0, 0);
+}
+
 static rum_result_t thread_call(struct rum_thread_request *r)
 {
     r->version = RUM_THREAD_ABI_VERSION;

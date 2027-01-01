@@ -8,6 +8,8 @@ This process: 3 descriptors, 0 typed handles
 3 objects, 3 table references
   console inputs: 1
   console outputs: 2
+Threads: 1 live, 0 blocked, 0 timed waits, 1 TLS page
+Thread objects: 0, 0 events, 0 mutexes, 0 semaphores
 ```
 
 The command reports its own tables, not the shell's or the entire system's.
@@ -68,6 +70,42 @@ This append-only ABI addition does not change calls 0–38 or existing packet
 layouts. An older kernel returns `ENOSYS`; `local-resource-counts-v1` in the SDK
 manifest identifies the requirement. Released 0.7 applications continue using
 their original headers, startup and runtime.
+
+## Thread resources
+
+Call `rum_thread_resources` from the program you want to inspect. The shell
+launches `handles` in its own process, so its thread counts describe that
+command. The two resource calls take independent snapshots.
+
+```c
+#include <rum/threads.h>
+
+struct rum_thread_resources counts;
+if (rum_thread_resources(&counts) == 0) {
+    /* counts.live_threads includes the calling thread. */
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `live_threads` | Running, runnable and blocked threads in this process |
+| `blocked_threads` | Live threads waiting for an event, object, I/O or timer |
+| `timed_waits` | Blocked threads with an armed deadline, including sleepers |
+| `tls_pages` | Pages mapped for thread control blocks, including any awaiting safe reclamation |
+| `thread_objects` | Distinct worker objects in the typed table, including retained results |
+| `events`, `mutexes`, `semaphores` | Distinct synchronization objects in that table |
+
+After a successful join, the worker's stacks and TLS have been reclaimed.
+Its object remains visible while a handle is open. A detached worker can
+still be running after the last handle closes. Duplicating a handle leaves
+the object count unchanged.
+
+Syscall **42**, `RUM_SYS_THREAD_RESOURCES`, takes a writable 40-byte
+`struct rum_thread_resources` from `<rum/abi/thread.h>` in EBX. Set
+`version` to 1, `size` to 40 and all other fields, ECX and EDX to zero.
+Malformed requests return `EINVAL` and invalid memory returns `EFAULT`.
+The SDK initializes the packet. The kernel samples all counts together
+and returns zero on success. The SDK feature is `thread-resources-v1`.
 
 ## Verification
 

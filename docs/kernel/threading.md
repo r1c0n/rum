@@ -334,5 +334,7 @@ shrink on duplication. The first interface confines them to one process,
 including during spawn. Calls 0–39, the initial ELF frame, descriptors 0–2,
 process waits and the released 80-byte resource packet retain their ABI.
 The v1 aggregate counts include thread and synchronization objects. Its eight
-existing type bins keep their original meanings. The 40-byte
-`rum_thread_resources` layout is reserved for future diagnostics.
+existing type bins keep their original meanings. Syscall 42 reports
+[thread resources](../sdk/resource-diagnostics.md#thread-resources) in a
+separate 40-byte packet. One interrupt guard covers the calling process's
+thread records, mapping registry and typed handles.

@@ -1,11 +1,12 @@
 # Testing rum
 
 The SDK workload also checks caller-local resource snapshots under exhaustion,
-stale handles, wrong types and denied rights. Set `RUM_COMPAT_SDK` to a preserved
-0.7.0 `rum-sdk.zip` to build an unchanged application with its released headers,
-startup and runtime. The SDK guest checks exercise it through both boot paths,
-compare exact disk bytes and verify cleanup after faults and cancellation.
-The clean release checker requires that archive and records its hash.
+stale handles, wrong types and denied rights. Three workers share a file
+handle while a child allocates memory. The first writer exits with the mutex
+held. The next writer must observe abandonment, and the host verifies three
+intact 8,193-byte records. Set `RUM_COMPAT_SDK` and `RUM_COMPAT_SDK08` to
+the 0.7.0 and 0.8.0 SDK archives to run unchanged applications through both
+boot paths. The [clean release check](release.md) requires both archives.
 
 Run `./rum test -j4 --workers 4` in Ubuntu/WSL, or
 `.\rum.ps1 test -Jobs 4 -Workers 4` on Windows. The suite

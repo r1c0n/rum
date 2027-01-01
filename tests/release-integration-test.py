@@ -37,6 +37,8 @@ def workflows(console):
     """One production scenario shared by release and native-host ISO checks."""
     console.command("setup", "Workspace ready: /HOME and /APPS.")
     summary = console.command("handles", "This process: 3 descriptors, 0 typed handles")
+    assert "Threads: 1 live, 0 blocked, 0 timed waits, 1 TLS page" in summary, summary
+    assert "Thread objects: 0, 0 events, 0 mutexes, 0 semaphores" in summary, summary
     assert "0x" not in summary and "CR3" not in summary and "pid=" not in summary
     console.command("echo 'island  bytes' | cat > /HOME/NOTES.TXT")
     console.command("echo 'literal | > &' >> /HOME/NOTES.TXT")
@@ -62,6 +64,9 @@ def workflows(console):
 def resource_baseline(console):
     diagnostic = console.command("diag")
     for expected in ("Processes: 0 | 0 user tables, 0 user pages",
+                     "User threads: 0 live, 0 blocked, 0 TLS pages",
+                     "Waits: 0 queued, 0 timed",
+                     "Thread objects: 0 | 0 events, 0 mutexes, 0 semaphores",
                      "Sessions: 0 live, 0 closing, 0 members | 0 session refs, 0 process refs",
                      "Handles: 0 descriptors, 0 open descriptions, 0 aliases",
                      "Objects: 0 allocated | 0 published, 0 constructing, 0 destroying",

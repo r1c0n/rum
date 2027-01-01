@@ -56,7 +56,7 @@ struct rum_sync_request {
 struct rum_thread_resources {
     uint32_t version, size, live_threads, blocked_threads;
     uint32_t thread_objects, events, mutexes, semaphores;
-    uint32_t reserved[2];
+    uint32_t timed_waits, tls_pages;
 };
 
 _Static_assert(sizeof(struct rum_thread_request) == 48 &&

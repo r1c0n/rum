@@ -5,6 +5,7 @@
 #include <string.h>
 #include <errno.h>
 #include <rum/user.h>
+#include <rum/threads.h>
 
 static const unsigned char image_data[131073] = { [0 ... 131072] = 0x5a };
 static volatile unsigned char private_bss[262145];
@@ -16,6 +17,20 @@ static void resources_check(void)
     struct rum_vm_allocate_request region = { .version = RUM_VM_ABI_VERSION, .size = sizeof region,
         .bytes = 8192, .protection = RUM_VM_READ | RUM_VM_WRITE };
     check(!rum_vm_allocate(&region), 84);
+    struct rum_thread_resources *thread = (void *)(uintptr_t)(region.address + 4080);
+    check(!rum_thread_resources(thread) && thread->live_threads == 1 && thread->tls_pages == 1 &&
+          !thread->blocked_threads && !thread->timed_waits && !thread->thread_objects &&
+          !thread->events && !thread->mutexes && !thread->semaphores, 100);
+    struct rum_thread_resources blank = { .version = RUM_THREAD_RESOURCES_VERSION, .size = sizeof blank };
+    for (unsigned i = 0; i < sizeof blank / sizeof(uint32_t); ++i) {
+        uint32_t words[sizeof blank / sizeof(uint32_t)];
+        memcpy(words, &blank, sizeof blank); ++words[i]; memcpy(thread, words, sizeof blank);
+        check(rum_syscall3(RUM_SYS_THREAD_RESOURCES, (uintptr_t)thread, 0, 0) == -RUM_EINVAL &&
+              !memcmp(thread, words, sizeof blank), 101);
+    }
+    *thread = blank;
+    check(rum_syscall3(RUM_SYS_THREAD_RESOURCES, (uintptr_t)thread, 0, 1) == -RUM_EINVAL &&
+          rum_syscall3(RUM_SYS_THREAD_RESOURCES, UINT32_MAX - 16, 0, 0) == -RUM_EFAULT, 102);
     struct rum_resource_information *cross = (void *)(uintptr_t)(region.address + 4080);
     check(!rum_resources(cross) && !memcmp(cross, &baseline, sizeof baseline), 85);
     struct rum_resource_information empty = { .version = RUM_RESOURCE_VERSION, .size = sizeof empty };
@@ -30,6 +45,7 @@ static void resources_check(void)
     *cross = empty;
     check(rum_syscall3(RUM_SYS_RESOURCES, (rum_address_t)(uintptr_t)cross, 1, 0) == -RUM_EINVAL, 87);
     check(!rum_vm_protect(region.address, region.bytes, RUM_VM_READ), 88);
+    check(rum_syscall3(RUM_SYS_THREAD_RESOURCES, (uintptr_t)thread, 0, 0) == -RUM_EFAULT, 103);
     check(rum_syscall3(RUM_SYS_RESOURCES, (rum_address_t)(uintptr_t)cross, 0, 0) == -RUM_EFAULT, 89);
     check(!rum_vm_protect(region.address, region.bytes, RUM_VM_READ | RUM_VM_WRITE) &&
           !memcmp(cross, &empty, sizeof empty) && !rum_vm_release(region.address, region.bytes), 90);
@@ -174,6 +190,71 @@ static void collect(rum_pid_t pid, unsigned termination, unsigned vector)
     check(!rum_process_query(process, &info) && info.state == RUM_PROCESS_ENDED && info.fault_vector == vector &&
           rum_process_wait(process, RUM_PROCESS_OBJECT_NOHANG, &info) == 1 && !rum_object_close(process), 75);
 }
+static rum_object_handle_t gate, lock, ready, log_object;
+static unsigned records;
+
+static rum_result_t write_record(void *argument)
+{
+    unsigned id = (uintptr_t)argument;
+    unsigned char *buffer = malloc(8193);
+    check(buffer && !errno, 104);
+    memset(buffer, 'A' + id, 8193);
+    errno = 100 + (int)id;
+    check(!rum_sync_signal(ready, RUM_OBJECT_SEMAPHORE, 1) &&
+          !rum_sync_wait(gate, RUM_OBJECT_EVENT, 10000) && errno == 100 + (int)id, 105);
+    rum_result_t acquired = rum_sync_wait(lock, RUM_OBJECT_MUTEX, 10000);
+    check(acquired == 0 || acquired == RUM_WAIT_ABANDONED, 106);
+    unsigned position = records++;
+    check(acquired == (position == 1 ? RUM_WAIT_ABANDONED : 0), 107);
+    for (unsigned offset = 0; offset < 8192; offset += 512)
+        check(rum_object_write(log_object, buffer + offset, 512) == 512 && !rum_yield(), 108);
+    check(rum_object_write(log_object, buffer + 8192, 1) == 1, 109);
+    free(buffer);
+    /* The first writer exits holding the mutex. Its successor owns the grant. */
+    if (position) check(!rum_sync_signal(lock, RUM_OBJECT_MUTEX, 0), 110);
+    return (rum_result_t)id;
+}
+
+static void threaded_io(const char *self)
+{
+    records = 0;
+    rum_result_t fd = rum_open("/MIX.BIN", RUM_OPEN_WRITE, RUM_OPEN_CREATE | RUM_OPEN_TRUNCATE);
+    check(fd >= 3 && !rum_object_from_descriptor(fd, RUM_OBJECT_FILE, RUM_RIGHT_WRITE, 0, &log_object) &&
+          !rum_close(fd), 111);
+    rum_object_handle_t alias, workers[3], extra;
+    check(!rum_sync_create(RUM_OBJECT_EVENT, RUM_EVENT_MANUAL, 0, 0, &gate) &&
+          !rum_sync_create(RUM_OBJECT_MUTEX, 0, 0, 0, &lock) &&
+          !rum_sync_create(RUM_OBJECT_SEMAPHORE, 0, 0, 3, &ready) &&
+          !rum_object_duplicate(gate, RUM_OBJECT_EVENT, RUM_RIGHT_WAIT, 0, &alias), 112);
+    check(rum_sync_signal(alias, RUM_OBJECT_EVENT, 0) == -RUM_EACCES &&
+          rum_sync_wait(alias, RUM_OBJECT_EVENT, 1) == -RUM_ETIMEDOUT, 113);
+    for (unsigned i = 0; i < 3; ++i)
+        check(!rum_thread_create(write_record, (void *)(uintptr_t)i, &workers[i]), 114);
+    check(rum_thread_create(write_record, NULL, &extra) == -RUM_ENOMEM, 115);
+    for (unsigned i = 0; i < 3; ++i)
+        check(!rum_sync_wait(ready, RUM_OBJECT_SEMAPHORE, 10000), 116);
+    struct rum_thread_resources counts;
+    for (unsigned retry = 0; ; ++retry) {
+        check(!rum_thread_resources(&counts), 117);
+        if (counts.timed_waits == 3) break;
+        check(retry < 32 && !rum_yield(), 118);
+    }
+    check(counts.live_threads == 4 && counts.blocked_threads == 3 && counts.tls_pages == 4 &&
+          counts.thread_objects == 3 && counts.events == 1 && counts.mutexes == 1 && counts.semaphores == 1, 119);
+    rum_pid_t child = launch(self, 'p', 0, 0);
+    check(!rum_sync_signal(gate, RUM_OBJECT_EVENT, 0), 120);
+    collect(child, RUM_PROCESS_EXITED, 0);
+    for (unsigned i = 0; i < 3; ++i) {
+        rum_result_t status;
+        check(!rum_thread_join(workers[i], 10000, &status) && status == (rum_result_t)i, 121);
+    }
+    check(records == 3 && !rum_thread_resources(&counts) && counts.live_threads == 1 &&
+          counts.thread_objects == 3 && counts.tls_pages == 1 && !counts.blocked_threads && !counts.timed_waits, 122);
+    for (unsigned i = 0; i < 3; ++i) check(!rum_object_close(workers[i]), 123);
+    check(!rum_object_close(log_object) && !rum_object_close(alias) && !rum_object_close(gate) &&
+          !rum_object_close(lock) && !rum_object_close(ready), 124);
+}
+
 int main(int argc, char **argv)
 {
     check(argc > 0 && rum_open(argv[0], RUM_OPEN_WRITE, RUM_OPEN_TRUNCATE) == -RUM_EACCES, 82);
@@ -200,6 +281,8 @@ int main(int argc, char **argv)
     check(argc == 1, 60);
     resources_check();
     for (unsigned iteration = 0; iteration < 2; ++iteration) {
+        threaded_io(argv[0]);
+        resources_check();
         rum_pid_t children[4];
         for (unsigned i = 0; i < 3; ++i) children[i] = launch(argv[0], 'w', i + 1, 0);
         children[3] = launch(argv[0], 'p', 0, 0);

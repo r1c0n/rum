@@ -6,7 +6,7 @@ It reports aliases and object types without pointers or global ownership data.
 The standalone SDK contains public headers, a startup object, `librum.a`, a
 processed linker script, the ELF validator source, an application builder and
 a project template. It does not contain kernel sources, a disk image or the
-cross compiler. SDK interface 2 targets the 0.9 development kernel and adds
+cross compiler. SDK interface 2 targets rum 0.9.0 and adds
 [C workers and synchronization](application-runtime.md#threads). Programs built
 with the released 0.7 and 0.8 SDKs can still run unchanged. The SDK retains
 [typed object handles and I/O](object-handles.md). Export a descriptor with

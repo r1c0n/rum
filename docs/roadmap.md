@@ -1,9 +1,9 @@
 # rum roadmap
 
-rum 0.8.0 provides private user memory, persistent FAT16 storage, a standalone
-SDK, typed kernel objects and explicit access rights. The next foundations are
-safe sharing between threads, followed by consistent I/O ownership and input
-delivery. Completed release records live in [release validation](development/release.md).
+rum 0.9.0 supports four threads per process, synchronization objects and
+thread-local storage. The next release focuses on I/O ownership and input
+delivery. See [release validation](development/release.md) for the checks and
+artifacts behind each release.
 
 Keep low-level kernel mechanisms, executive services and userspace policy
 separate. Continue targeting one 32-bit x86 CPU with BIOS firmware, GRUB
@@ -168,18 +168,18 @@ runs must restore thread, wait, object, descriptor, TLS and page counts.
 
 ### 7. 0.9.0 integration and release
 
-- [ ] Combine scheduling, synchronization, shared handles, heap pressure,
+- [x] Combine scheduling, synchronization, shared handles, heap pressure,
   filesystem I/O and process management in one external SDK application.
-- [ ] Exercise invalid packets, wrong rights, exhaustion, missed-wakeup races,
+- [x] Exercise invalid packets, wrong rights, exhaustion, missed-wakeup races,
   abandonment, timeouts, faults and cancellation through both boot paths.
-- [ ] Extend public resource summaries and trusted recovery ledgers for
+- [x] Extend public resource summaries and trusted recovery ledgers for
   threads, synchronization objects, waits and TLS. Public diagnostics must
   expose neither kernel addresses nor other processes' private data.
-- [ ] Preserve shell commands, pipelines, jobs, Snake, persistent bytes, power
+- [x] Preserve shell commands, pipelines, jobs, Snake, persistent bytes, power
   controls and recovery on missing, damaged, read-only and full disks.
-- [ ] Document locks, memory ordering, TLS, thread/process exit, SDK usage and
+- [x] Document locks, memory ordering, TLS, thread/process exit, SDK usage and
   enforced limits. Verify released 0.8 SDK applications alongside the new runtime.
-- [ ] Run the complete clean gate, supported RAM configurations and native
+- [x] Run the complete clean gate, supported RAM configurations and native
   Windows/Linux package checks. Boot the exact packaged ISO and keep mutable
   disks separate. Bump the version only after validation passes.
 
@@ -373,7 +373,7 @@ nonessential drivers, audio and desktop work follow as requirements justify them
 
 ## Delivery order
 
-Start with 0.9.0 step 1 and complete each release in numbered order. Use one
+Continue with 0.10.0 step 1 and complete each release in numbered order. Use one
 focused branch and PR per step, created from `master` after dependencies land,
 with work-focused names such as `feat/thread-contracts`, `feat/kernel-waits` or
 `feat/io-requests`. Use Conventional Commits and save verified work locally in

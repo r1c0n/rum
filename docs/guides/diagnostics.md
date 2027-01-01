@@ -38,6 +38,9 @@ userspace has stopped and recovery has reclaimed its children. See
 | `Physical` | Free pages compared with pages managed by the allocator |
 | `Tasks` | Live records and their owned kernel-stack/directory pages |
 | `Processes` | Published user-process records and their private user resources |
+| `User threads` | Live user threads, the blocked subset and mapped TLS pages |
+| `Waits` | Queued waits and armed deadlines across kernel and user tasks. A timed event contributes to both |
+| `Thread objects` | Worker objects, events, mutexes and semaphores across the system |
 | `Lifecycle` | Created, exited, reaped, and actual context-switch totals |
 | `Heap` | Live payload, mapped capacity, reusable space, and allocation count |
 | `Filesystem` | Mounted volumes and open references |
@@ -45,6 +48,10 @@ userspace has stopped and recovery has reclaimed its children. See
 | `Pipes` | Live pipes, buffered bytes, endpoint descriptions, active operations and blocked calls |
 | `Jobs` | Session job records, running/building and completed records, and active waits |
 | `Terminal` | Normal display state or the kernel task identity holding an interactive lease |
+
+After entering recovery, the user thread, TLS, wait and synchronization
+counts should all be zero. A live program can retain a join result even
+after the worker's execution slot and TLS have been freed.
 
 Each task entry also shows whether its stack and directory are owned or
 borrowed. Kernel tasks have PID zero. A published process has a positive PID,
