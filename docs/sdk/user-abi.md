@@ -183,6 +183,7 @@ callee-saved registers.
 | 39 | `rum_resources(information)` | Writable 80-byte [resource snapshot](resource-diagnostics.md) | Zero, counts for the calling process |
 | 40 | `RUM_SYS_THREAD` | Writable 48-byte [thread request](../kernel/threading.md#wire-contract) | Zero, results in packet. Successful worker exit never returns. |
 | 41 | `RUM_SYS_SYNC` | Writable 48-byte [synchronization request](../kernel/threading.md#wire-contract) | Zero or `RUM_WAIT_ABANDONED` on success |
+| 42 | `rum_thread_resources(counts)` | Writable 40-byte [thread snapshot](resource-diagnostics.md#thread-resources) | Zero, counts for the calling process |
 
 ### Starting a worker
 

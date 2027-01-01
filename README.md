@@ -5,11 +5,13 @@ Scottish island of Rùm.
 
 rum runs protected user programs on 32-bit x86 with BIOS firmware. It includes
 a userspace shell with pipes, redirection and background jobs, persistent FAT16
-storage, preemptive multitasking and ASCII Snake. Applications have private
-memory, a growing heap and a small C runtime, with a standalone SDK for external
-projects. QEMU, VMware Workstation and VirtualBox are supported.
-Typed handles provide explicit access rights and shared resource ownership;
-system programs are protected from ordinary application writes.
+storage, preemptive multitasking and ASCII Snake. Applications can run up to
+four threads in a private address space. They share a heap and file handles,
+with a separate stack and thread-local storage for each thread. The
+[SDK threading guide](docs/sdk/application-runtime.md#threads) shows how to
+start a worker and collect its result. QEMU, VMware Workstation and VirtualBox
+are supported. Typed handles control access to shared resources. Ordinary
+applications cannot modify installed system programs.
 
 ## Getting started
 

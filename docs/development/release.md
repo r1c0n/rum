@@ -11,19 +11,21 @@ publish a disk that has been used for personal files or testing.
 In Ubuntu/WSL, from a clean committed checkout:
 
 ```sh
-python3 scripts/release-check.py --jobs 4 --workers 4 --compat-sdk /path/to/0.7.0/rum-sdk.zip
+python3 scripts/release-check.py --jobs 4 --workers 4 \
+  --compat-sdk /path/to/0.7.0/rum-sdk.zip --compat-sdk08 /path/to/0.8.0/rum-sdk.zip
 ```
 
 The checker copies tracked sources to a new temporary directory, builds with
 bounded parallelism and runs the complete host/QEMU suite. Tests validate
 persistent root files across separate boots, read-only/malformed/full disks,
 process isolation, cancellation, cleanup and injected storage failures.
-The preserved 0.7.0 SDK is required for this release's compatibility check;
-its manifest must identify the clean released source commit. An unchanged
-external application is compiled with that SDK, run through both boot paths,
-and checked for exact file bytes, fault recovery, cancellation and cleanup.
-The input archive hash and resulting ELF/provenance are saved with the report.
-The default archive path is `build/releases/0.7.0-110836a/rum-sdk.zip`.
+The checker requires the original 0.7.0 and 0.8.0 SDK archives. Omit the
+two compatibility options if the archives are in their default locations
+under `build/releases/0.7.0-110836a/` and `build/releases/0.8.0-a0579a7/`.
+Each manifest must identify the clean released source commit. The checker
+builds each SDK's unchanged template and runs it through both boot paths.
+It checks exact bytes, fault recovery, cancellation and cleanup, then saves
+both input hashes, ELF files, build logs and provenance with the report.
 The production-shell scenario pipes binary ELF bytes to a file, appends quoted
 text, copies and renames files, cancels a blocked pipeline, collects a child
 fault and restarts the shell with an active job. Every resource ledger returns
