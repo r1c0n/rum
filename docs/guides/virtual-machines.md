@@ -165,7 +165,7 @@ RUM/
 README.TXT
 WELCOME.TXT
 /> cat /README.TXT
-rum OS v0.8.0
+rum OS v0.9.0
 ...
 /> write /NOTE.TXT hello from rum
 /> cat /NOTE.TXT
