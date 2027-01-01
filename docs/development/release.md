@@ -112,6 +112,40 @@ errors prevent loading programs. FAT16 is not journaled. Preserve a damaged
 image and inspect or repair a copy with host FAT tools; rum does not silently
 format or repair it. See [FAT16](../kernel/fat16.md) for interrupted-write guarantees.
 
+## 0.9.0 validation record
+
+The first clean build and native package checks passed on `22f29b7a707d`
+before the version change. The versioned build used
+`df0c8a331407d49bb39dc9168471190661e70903`. Only documentation changed
+after that build.
+
+- All 27 groups passed with four build jobs and four guest workers. The
+  suite took 176.05 seconds and the full clean check took 239.5 seconds.
+- The external SDK workload verified timed waits, thread limits, mutex
+  abandonment, shared file offsets and heap pressure alongside a child
+  process. The host recovered three complete 8,193-byte records. Recovery
+  reported zero remaining user threads, TLS pages, waits and objects.
+- Applications built with the released 0.7 and 0.8 SDKs passed exact file
+  comparisons, faults and cancellation at 16 MiB with direct ELF boot and
+  64 MiB with ISO boot.
+- The packaged ISO booted at 16, 64, 256 and 1152 MiB. Windows and Linux
+  repackaged the OS and SDK and booted the same ISO. Both verified shell
+  workflows, Snake, recovery and saved bytes after a second boot.
+- Both disk conversions matched the raw image. QEMU booted separate copies
+  of the raw, VMDK and VDI images from the VM archive and verified the shell
+  version, installed README, thread counts and recovery. Native VMware
+  and VirtualBox runs remain unverified.
+
+ISO SHA-256
+
+```text
+322f59f11053adc657750c16697c81b64e6ba03ea83411da8074142a3eb4109a
+```
+
+Local evidence lives under `build/release-check/df0c8a331407-20270101-140908/`.
+The downloads, checksums and provenance are in `build/releases/0.9.0-df0c8a3/`.
+Only `rum-vm-images.zip` includes writable disks.
+
 ## 0.8.0 validation record
 
 Validated November 11, 2026, from clean versioned source snapshot
