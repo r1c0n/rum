@@ -55,7 +55,7 @@ def package(output=None, root=ROOT):
                 "required_features": ["private-regions-v1", "monotonic-clock-v1", "filesystem-v1",
                                       "typed-object-handles-v1", "typed-object-io-v1", "process-objects-v1",
                                       "spawn-object-grants-v1", "system-authority-v1", "local-resource-counts-v1",
-                                      "i386-tcb-v1", "threads-v1", "synchronization-v1"],
+                                      "i386-tcb-v1", "threads-v1", "synchronization-v1", "thread-resources-v1"],
                 "files": {name: hashlib.sha256(data).hexdigest() for name, data in sorted(entries.items())}}
     entries["sdk.json"] = (json.dumps(metadata, indent=2) + "\n").encode()
     with tempfile.NamedTemporaryFile(dir=output.parent, prefix=".rum-sdk-", suffix=".zip", delete=False) as stream:

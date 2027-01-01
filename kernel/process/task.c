@@ -818,6 +818,43 @@ bool task_shell_has_completion(void)
     cpu_interrupt_restore(saved); return complete;
 }
 
+rum_result_t task_thread_resources(struct rum_thread_resources *output)
+{
+    if (!task_current_is_process() || irq_in_handler()) return -RUM_EBUSY;
+    struct rum_thread_resources counts = { .version = RUM_THREAD_RESOURCES_VERSION, .size = sizeof counts };
+    struct paging_space_statistics memory;
+    uint32_t saved = cpu_interrupt_save();
+    struct process_state *owner = current->process;
+    if (!paging_space_stats(owner->space, &memory)) cpu_halt();
+    counts.tls_pages = memory.tls_pages;
+    for (unsigned i = 2; i < TASK_SLOTS; ++i) {
+        const struct task *t = &tasks[i];
+        if (t->process != owner || t->state == TASK_UNUSED || t->state == TASK_EXITED) continue;
+        ++counts.live_threads;
+        if (t->state == TASK_BLOCKED) ++counts.blocked_threads;
+        if (t->deadline_active) ++counts.timed_waits;
+    }
+    /* Only typed handles can name these objects. Count aliases once. */
+    const struct object_handle_entry *entries = owner->objects.entries;
+    for (unsigned i = 0; i < RUM_OBJECT_HANDLE_LIMIT; ++i) {
+        const struct kernel_object *object = entries[i].object;
+        if (!object) continue;
+        unsigned j = 0;
+        while (j < i && entries[j].object != object) ++j;
+        if (j != i) continue;
+        switch (object->type->kind) {
+        case OBJECT_THREAD: ++counts.thread_objects; break;
+        case OBJECT_EVENT: ++counts.events; break;
+        case OBJECT_MUTEX: ++counts.mutexes; break;
+        case OBJECT_SEMAPHORE: ++counts.semaphores; break;
+        default: break;
+        }
+    }
+    cpu_interrupt_restore(saved);
+    *output = counts;
+    return 0;
+}
+
 bool task_snapshot_read(struct task_snapshot *snapshot)
 {
     if (!snapshot) return false;
@@ -834,6 +871,10 @@ bool task_snapshot_read(struct task_snapshot *snapshot)
             struct task_information item = information(&tasks[i]);
             snapshot->tasks[snapshot->count++] = item;
             ++snapshot->states[item.state];
+            if (item.kind == TASK_PROCESS && item.state != TASK_EXITED) {
+                ++snapshot->live_user_threads;
+                if (item.state == TASK_BLOCKED) ++snapshot->blocked_user_threads;
+            }
             if (tasks[i].waiting || tasks[i].wait_queue) ++snapshot->event_waiters;
             if (tasks[i].deadline_active) ++snapshot->deadline_waiters;
             snapshot->stack_pages += item.resources.kernel_stack_pages;

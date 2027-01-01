@@ -71,6 +71,15 @@ void diagnostics_render(const struct kernel_diagnostics *snapshot, diagnostics_w
     write("Processes: "); decimal(write, snapshot->tasks.processes); write(" | ");
     decimal(write, snapshot->tasks.user_table_pages); write(" user tables, ");
     decimal(write, snapshot->tasks.user_pages); write(" user pages\n");
+    write("User threads: "); decimal(write, snapshot->tasks.live_user_threads); write(" live, ");
+    decimal(write, snapshot->tasks.blocked_user_threads); write(" blocked, ");
+    decimal(write, snapshot->paging.tls_pages); write(" TLS pages\n");
+    write("Waits: "); decimal(write, snapshot->tasks.event_waiters); write(" queued, ");
+    decimal(write, snapshot->tasks.deadline_waiters); write(" timed\n");
+    write("Thread objects: "); decimal(write, snapshot->objects.kinds[OBJECT_THREAD].objects);
+    write(" | "); decimal(write, snapshot->objects.kinds[OBJECT_EVENT].objects); write(" events, ");
+    decimal(write, snapshot->objects.kinds[OBJECT_MUTEX].objects); write(" mutexes, ");
+    decimal(write, snapshot->objects.kinds[OBJECT_SEMAPHORE].objects); write(" semaphores\n");
     write("Lifecycle: "); decimal(write, snapshot->tasks.created); write(" created, ");
     decimal(write, snapshot->tasks.exited); write(" exited, "); decimal(write, snapshot->tasks.reaped);
     write(" reaped, "); decimal(write, snapshot->tasks.switches); write(" switches\n");

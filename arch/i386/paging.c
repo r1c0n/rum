@@ -33,12 +33,13 @@ static struct paging_space *active_space;
 static bool enabled;
 static uint32_t private_spaces;
 
-static uint32_t dynamic_regions(const struct paging_space *space)
+static void count_regions(const struct paging_space *space, uint32_t *dynamic, uint32_t *tls_pages)
 {
-    uint32_t count = 0;
-    for (uint32_t i = 0; i < space->registry.count; ++i)
-        if (space->registry.regions[i].owner == VM_REGION_DYNAMIC) ++count;
-    return count;
+    for (uint32_t i = 0; i < space->registry.count; ++i) {
+        const struct vm_region *region = &space->registry.regions[i];
+        if (region->owner == VM_REGION_DYNAMIC) ++*dynamic;
+        if (region->owner == VM_REGION_TLS) *tls_pages += region->bytes / PAGE_SIZE;
+    }
 }
 
 /* Compare pointers before dereferencing: null and unregistered handles fail
@@ -213,7 +214,7 @@ struct paging_statistics paging_stats(void)
             stats.user_pages += space->user_pages;
             stats.metadata_bytes += sizeof *space;
             stats.regions += space->registry.count;
-            stats.dynamic_regions += dynamic_regions(space);
+            count_regions(space, &stats.dynamic_regions, &stats.tls_pages);
             stats.buffer_users += space->buffer_users;
         }
     }
@@ -249,7 +250,7 @@ bool paging_space_stats(const struct paging_space *space,
         statistics->directory_pages = 1;
         statistics->metadata_bytes = space == &kernel_space ? 0 : sizeof *space;
         statistics->regions = space->registry.count;
-        statistics->dynamic_regions = dynamic_regions(space);
+        count_regions(space, &statistics->dynamic_regions, &statistics->tls_pages);
         statistics->buffer_users = space->buffer_users;
     }
     cpu_interrupt_restore(saved);

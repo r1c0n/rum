@@ -18,7 +18,7 @@ struct paging_statistics {
     uint32_t private_table_pages, user_pages;
     uint32_t metadata_bytes; /* Live private-space heap payload; no heap headers. */
     uint32_t regions, dynamic_regions;
-    uint32_t buffer_users;
+    uint32_t buffer_users, tls_pages;
 };
 
 struct paging_space_statistics {
@@ -26,7 +26,7 @@ struct paging_space_statistics {
     bool kernel;
     uint32_t directory_pages, metadata_bytes;
     uint32_t regions, dynamic_regions;
-    uint32_t buffer_users;
+    uint32_t buffer_users, tls_pages;
 };
 
 /* Allocation-free, IRQ-safe snapshot. Shared table frames are counted once,

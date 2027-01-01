@@ -59,7 +59,7 @@ def main():
         assert "system-authority-v1" in metadata["required_features"]
         assert "local-resource-counts-v1" in metadata["required_features"]
         assert metadata["sdk_interface_version"] == 2 and metadata["abi_version"] == 1
-        assert {"i386-tcb-v1", "threads-v1", "synchronization-v1"} <= set(metadata["required_features"])
+        assert {"i386-tcb-v1", "threads-v1", "synchronization-v1", "thread-resources-v1"} <= set(metadata["required_features"])
         project = directory / "external application"; shutil.copytree(sdk / "template", project)
         result = subprocess.run(["make", "RUM_SDK=" + str(sdk), "CROSS_PREFIX=" + args.cross_prefix], cwd=project,
                                 capture_output=True, text=True)

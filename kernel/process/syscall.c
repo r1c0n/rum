@@ -775,6 +775,18 @@ static rum_result_t resources(struct paging_space *space, uint32_t address)
     return result;
 }
 
+static rum_result_t thread_resources(struct paging_space *space, uint32_t address)
+{
+    struct rum_thread_resources request;
+    const struct rum_thread_resources empty = { .version = RUM_THREAD_RESOURCES_VERSION, .size = sizeof request };
+    if (!accessible(space, address, sizeof request, true) ||
+        !paging_copy_from_user(space, &request, address, sizeof request)) return -RUM_EFAULT;
+    if (memcmp(&request, &empty, sizeof request)) return -RUM_EINVAL;
+    rum_result_t result = task_thread_resources(&request);
+    if (!result && !paging_copy_to_user(space, address, &request, sizeof request)) cpu_halt();
+    return result;
+}
+
 static rum_result_t object_control(struct paging_space *space, uint32_t address)
 {
     struct rum_object_request request;
@@ -912,6 +924,8 @@ void syscall_dispatch(struct exception_frame *frame)
         result = frame->ecx || frame->edx ? -RUM_EINVAL : process_object_control(space, frame->ebx); break;
     case RUM_SYS_RESOURCES:
         result = frame->ecx || frame->edx ? -RUM_EINVAL : resources(space, frame->ebx); break;
+    case RUM_SYS_THREAD_RESOURCES:
+        result = frame->ecx || frame->edx ? -RUM_EINVAL : thread_resources(space, frame->ebx); break;
     case RUM_SYS_OBJECT_IO:
         result = frame->ecx || frame->edx ? -RUM_EINVAL : object_io(space, frame->ebx); break;
     case RUM_SYS_OBJECT:
